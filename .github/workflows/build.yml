@@ -1,0 +1,38 @@
+name: Build
+
+# Compile l'appli, avec la version en tête de CHANGELOG.md.
+# Le workflow Publish publie exactement cette compilation, sans recompiler.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Build
+        run: |
+          ./gradlew assembleRelease
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/GPL-Route.apk
+          cd dist && sha256sum GPL-Route.apk > GPL-Route.apk.sha256
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: GPL-Route
+          if-no-files-found: error
+          path: dist/

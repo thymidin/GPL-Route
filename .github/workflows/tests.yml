@@ -1,0 +1,59 @@
+name: Tests
+
+# Lance l'appli dans un émulateur et calcule un vrai trajet.
+# Séparé de Build pour que personne ne l'attende.
+on:
+  push:
+    branches: [main]
+    paths: ["app/**", "tests/**"]
+  workflow_dispatch:
+    inputs:
+      print_screenshots:
+        description: Écrire les captures dans le journal
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Build
+        run: ./gradlew assembleRelease
+
+      - name: Autoriser KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Parcours dans l'émulateur
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PRINT_SCREENSHOTS: ${{ inputs.print_screenshots }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: |
+            adb install app/build/outputs/apk/release/app-release.apk
+            python3 tests/parcours.py
+
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Captures
+          path: captures

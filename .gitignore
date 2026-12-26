@@ -7,3 +7,6 @@ local.properties
 .DS_Store
 src-ancien*/
 *.jks
+captures/
+__pycache__/
+dist/

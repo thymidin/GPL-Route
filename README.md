@@ -2,7 +2,7 @@
 
 Application Android qui trouve où faire le plein de GPL sur un trajet en France, puis lance Waze vers la station.
 
-**Version 0.1 bêta.** Les données peuvent être fausses : appelez la station avant un arrêt indispensable.
+**Bêta.** Les données peuvent être fausses : appelez la station avant un arrêt indispensable.
 
 ![Aperçu des écrans](docs/apercu.png)
 
@@ -34,7 +34,13 @@ Avec Android Studio : **File > Open** sur le dossier, puis **Run**. En ligne de 
 ./gradlew assembleRelease
 ```
 
-L'APK se trouve dans `app/build/outputs/apk/release/`. GitHub compile aussi chaque envoi sur `main` et publie une version quand `versionName` change.
+L'APK se trouve dans `app/build/outputs/apk/release/`.
+
+### Publier une version
+
+1. Ajouter une section `## [x.y] - date` en tête de `CHANGELOG.md` : elle donne le numéro de version et les notes.
+2. Envoyer sur `main` : le workflow **Build** compile l'APK.
+3. Dans l'onglet Actions, lancer **Publish** (ou envoyer le tag `vx.y`).
 
 ## Sources
 

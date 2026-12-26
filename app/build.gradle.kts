@@ -4,6 +4,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// La version vient de CHANGELOG.md, comme les notes de publication.
+val appVersion: String = rootProject.file("CHANGELOG.md").readLines()
+    .firstNotNullOf { Regex("""^## \[([0-9.]+)]""").find(it)?.groupValues?.get(1) }
+
 android {
     namespace = "fr.gplroute"
     compileSdk = 35
@@ -12,8 +16,9 @@ android {
         applicationId = "fr.gplroute"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.1-beta"
+        // 0.1 -> 100, 0.1.2 -> 102, 1.4 -> 10400
+        versionCode = (appVersion.split(".").map { it.toInt() } + listOf(0, 0)).let { (a, b, c) -> a * 10000 + b * 100 + c }
+        versionName = appVersion
     }
 
     buildTypes {
