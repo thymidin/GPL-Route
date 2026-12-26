@@ -1,5 +1,6 @@
 package fr.gplroute.domain
 
+import fr.gplroute.model.Params
 import fr.gplroute.model.PlannedStop
 import fr.gplroute.model.RouteStation
 
@@ -68,5 +69,47 @@ object Planner {
             range = fullRangeKm - chosen.extraKm / 2
         }
         return stops to warnings
+    }
+
+    /**
+     * Explique un arrêt précoce, d'après les stations situées plus loin et encore à portée.
+     * [toutes] comprend celles que le filtre d'horaires a masquées.
+     */
+    fun raison(stop: PlannedStop, toutes: List<RouteStation>, marginKm: Double): String? {
+        val marge = stop.rangeLeftOnArrivalKm - marginKm
+        if (marge < 40) return null
+        val km = stop.station.kmAlong
+        val apres = toutes.filter {
+            it.official != null && !it.estimated && it.kmAlong > km + 5 && it.kmAlong + it.extraKm / 2 <= km + marge
+        }
+        if (apres.isEmpty()) return "C'est la dernière station à votre portée sur ce trajet."
+        val rupture = apres.count { it.official?.gplRupture == true }
+        val reste = apres.filter { it.official?.gplRupture != true }
+        val fermees = reste.count { it.auPassage?.etat == Etat.FERMEE || it.masquee }
+        val incertaines = reste.count { !it.masquee && (it.auPassage?.etat == Etat.AUTOMATE || it.auPassage?.etat == Etat.INCONNU) }
+        val peuFiables = reste.size - fermees - incertaines
+        fun n(c: Int, un: String, plusieurs: String) = if (c == 0) null else if (c == 1) "1 $un" else "$c $plusieurs"
+        val details = listOfNotNull(
+            n(fermees, "fermée", "fermées"),
+            n(incertaines, "aux horaires incertains", "aux horaires incertains"),
+            n(rupture, "en rupture", "en rupture"),
+            n(peuFiables, "peu fiable", "peu fiables"),
+        ).joinToString(", ")
+        return "Conseillé tôt à cause des stations suivantes à votre portée : $details."
+    }
+
+    /** Arrêts à faire quand on impose la station [choisie] : on garde seulement les autres pleins nécessaires. */
+    fun avecChoix(choisie: RouteStation, prevus: List<RouteStation>, totalKm: Double, p: Params): List<RouteStation> {
+        // Hors de portée depuis le départ : les pleins prévus avant restent indispensables.
+        val joignable = choisie.kmAlong + choisie.extraKm / 2 <= p.startRangeKm
+        val avant = if (joignable) emptyList() else prevus.filter { it.kmAlong < choisie.kmAlong - 1 }
+        val portee = p.fullRangeKm - choisie.extraKm / 2 - p.marginKm
+        var apres = prevus.filter { it.kmAlong > choisie.kmAlong + 1 }
+        while (apres.isNotEmpty()) {
+            val cible = apres.getOrNull(1)?.let { it.kmAlong + it.extraKm / 2 } ?: totalKm
+            if (cible - choisie.kmAlong > portee) break
+            apres = apres.drop(1)
+        }
+        return avant + choisie + apres
     }
 }

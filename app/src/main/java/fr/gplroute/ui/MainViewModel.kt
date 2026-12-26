@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import fr.gplroute.model.Params
 import fr.gplroute.domain.Etat
+import fr.gplroute.domain.Planner
 import fr.gplroute.model.Etape
 import fr.gplroute.model.FiltreHoraire
 import fr.gplroute.model.Guidage
@@ -65,7 +66,7 @@ data class FormState(
     val etapePoint: LatLon? = null,
     val eviterAutoroutes: Boolean = false,
     val sansPrix: Boolean = false,
-    val filtre: FiltreHoraire = FiltreHoraire.TOUTES,
+    val filtre: FiltreHoraire = FiltreHoraire.MAINTENANT,
     /** Heure choisie pour le filtre « À une heure » */
     val heure: LocalDateTime? = null,
     val appli: AppliNav = AppliNav.WAZE,
@@ -153,7 +154,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .putString("etape", f.etape)
             .putString("etapePt", f.etapePoint?.let { "${it.lat},${it.lon}" })
             .putString("sansAutoroute", "${f.eviterAutoroutes}").putString("sansPrix", "${f.sansPrix}")
-            .putString("filtre", f.filtre.name).putString("heure", f.heure?.toString())
+            .putString("horaires", f.filtre.name).putString("heure", f.heure?.toString())
             .putString("appli", f.appli.name).putString("apparence", f.apparence.name)
             .apply()
     }
@@ -180,7 +181,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             etapePoint = parsePoint(prefs.getString("etapePt", null)),
             eviterAutoroutes = prefs.getString("sansAutoroute", null) == "true",
             sansPrix = prefs.getString("sansPrix", null) == "true",
-            filtre = FiltreHoraire.entries.firstOrNull { it.name == prefs.getString("filtre", null) } ?: d.filtre,
+            filtre = FiltreHoraire.entries.firstOrNull { it.name == prefs.getString("horaires", null) } ?: d.filtre,
             heure = prefs.getString("heure", null)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() },
             appli = AppliNav.entries.firstOrNull { it.name == prefs.getString("appli", null) } ?: d.appli,
             apparence = Apparence.entries.firstOrNull { it.name == prefs.getString("apparence", null) } ?: d.apparence,
@@ -435,20 +436,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         horairesAuPassage(rs), rs.auPassage?.etat == Etat.FERMEE,
     )
 
-    /** Démarre par la station [cle], par la ville de passage, ou par la première étape si [cle] est null. */
+    /** Démarre par la première étape, ou par la station [cle] choisie dans la liste. */
     fun demarrer(ctx: Context, cle: String?) {
         val r = ui.result ?: return
         val p = ui.params ?: return
         val choisie = r.stations.firstOrNull { it.cle == cle }
         val prevues = r.stops.map { it.station }
-        // Une station choisie hors des arrêts conseillés remplace ceux qui la précèdent.
         val arrets = if (choisie == null || prevues.any { it.cle == cle }) prevues
-        else listOf(choisie) + prevues.filter { it.kmAlong > choisie.kmAlong + 1 }
-        val passage = r.route.etape?.let {
-            PointGuidage(TypeEtape.PASSAGE, "passage", it.nom, it.nom, it.point.lat, it.point.lon, r.kmEtape)
-        }
+        else Planner.avecChoix(choisie, prevues, r.totalKm, p)
         val arrivee = communeDe(ui.arriveeLabel)
-        val etapes = (arrets.map { point(it) } + listOfNotNull(passage)).sortedBy { it.km } +
+        // La ville de passage n'est pas une étape : Waze enverrait au centre-ville.
+        val etapes = arrets.map { point(it) } +
             PointGuidage(TypeEtape.ARRIVEE, "arrivee", arrivee, arrivee, r.destination.lat, r.destination.lon, r.totalKm)
         val debut = etapes.indexOfFirst { it.cle == cle }.coerceAtLeast(0)
         // Partir d'une étape plus lointaine suppose que les pleins précédents sont faits.

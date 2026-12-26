@@ -94,6 +94,7 @@ object Analyzer {
         )
         var estimatedCount = 0
         var fermees = 0
+        val masquees = ArrayList<RouteStation>()
         val list = ArrayList<RouteStation>()
         cands.forEachIndexed { i, c ->
             val ex = extras.getOrNull(i)
@@ -110,24 +111,26 @@ object Analyzer {
             // « Ouvertes maintenant » ou « à une heure » : on retire celles qui sont fermées à ce moment.
             val masquee = p.filtre != FiltreHoraire.TOUTES && Horaires.a(c.st, c.o, p.depart).etat == Etat.FERMEE
             if (masquee) fermees++
-            if (extraMin <= p.maxDetourMin && !masquee) {
+            if (extraMin <= p.maxDetourMin) {
                 val minutes = if (proj.totalKm > 0) route.durationMin * c.along / proj.totalKm else 0.0
                 val passage = p.depart.plusMinutes(minutes.toLong())
-                list.add(
+                (if (masquee) masquees else list).add(
                     RouteStation(
                         c.lat, c.lon, c.st, c.o, c.along, c.crow, extraKm, extraMin, ex == null,
                         Reliability.score(c.st, c.o, now),
-                        passage, Horaires.a(c.st, c.o, passage),
+                        passage, Horaires.a(c.st, c.o, passage), masquee,
                     )
                 )
             }
         }
         list.sortBy { it.kmAlong }
 
-        val (stops, planWarnings) = Planner.plan(
+        val (arrets, planWarnings) = Planner.plan(
             list, proj.totalKm, p.startRangeKm, p.fullRangeKm, p.marginKm,
             preferer = { rang(it, p.filtre) },
         )
+
+        val stops = arrets.map { it.copy(raison = Planner.raison(it, list + masquees, p.marginKm)) }
 
         val warnings = ArrayList<String>()
         if (feed.stale) warnings += "Impossible de télécharger les derniers prix : affichage de la dernière version enregistrée."

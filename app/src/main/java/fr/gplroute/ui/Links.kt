@@ -19,14 +19,17 @@ object Links {
     fun naviguer(ctx: Context, appli: AppliNav, lat: Double, lon: Double) = when (appli) {
         AppliNav.WAZE -> waze(ctx, lat, lon)
         AppliNav.MAPS -> open(
-            ctx, "https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination=${ll(lat, lon)}",
+            ctx, "https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${ll(lat, lon)}",
             "Impossible d'ouvrir Google Maps.",
         )
     }
 
-    /** Waze n'accepte qu'une destination par lien. */
+    /**
+     * Waze n'accepte qu'une destination par lien. Sans « navigate=yes », il montre l'aperçu de la
+     * destination : on peut y choisir sa route avant de partir.
+     */
     fun waze(ctx: Context, lat: Double, lon: Double) =
-        open(ctx, "https://waze.com/ul?ll=${ll(lat, lon)}&navigate=yes", "Waze n'est pas installé.")
+        open(ctx, "https://waze.com/ul?ll=${ll(lat, lon)}", "Waze n'est pas installé.")
 
     /** Google Maps : trajet avec les arrêts GPL (3 arrêts maximum, limite prudente sur mobile). */
     fun googleMapsTrip(ctx: Context, r: PlanResult) {

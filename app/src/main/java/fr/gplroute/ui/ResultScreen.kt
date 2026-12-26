@@ -120,7 +120,7 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
                         contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        item { Bilan(r, p, ui, onTrajet) }
+                        item { Bilan(r, p, ui, onTrajet) { onDemarrer(null) } }
                         items(r.warnings) { Avis(it, C.orange, Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) }
 
                         item {
@@ -134,19 +134,12 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
                                 item {
                                     EtapeRoute(haut = true, bas = true, repere = { Borne() }) {
                                         Text("Passage par ${etape.nom}", style = Type.nom, color = C.encre)
-                                        Text(
-                                            "Km ${r.kmEtape.roundToInt()}. ${appli.nom} choisit sa propre route : pour suivre ce trajet, faites-vous d'abord guider jusqu'ici.",
-                                            style = Type.petit, color = C.discret,
-                                        )
-                                        Spacer(Modifier.height(10.dp))
-                                        BoutonSecondaire("Y aller avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate) {
-                                            onDemarrer("passage")
-                                        }
+                                        Text("Km ${r.kmEtape.roundToInt()}, sans arrêt", style = Type.petit, color = C.discret)
                                     }
                                 }
                             }
                             r.stops.getOrNull(i)?.let { s ->
-                                item { EtapeRoute(haut = true, bas = true, repere = { Pastille(i + 1) }) { Arret(s, i, s.station.cle == moinsChere) { onDemarrer(s.station.cle) } } }
+                                item { EtapeRoute(haut = true, bas = true, repere = { Pastille(i + 1) }) { Arret(s, s.station.cle == moinsChere) } }
                             }
                         }
                         item {
@@ -154,12 +147,6 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
                                 Text(communeDe(arrivee), style = Type.nom, color = C.encre)
                                 Text("Arrivée à ${r.totalKm.roundToInt()} km", style = Type.petit, color = C.discret)
                                 Spacer(Modifier.height(12.dp))
-                                if (r.stops.isEmpty()) {
-                                    BoutonPrincipal("Y aller avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate) {
-                                        onDemarrer(null)
-                                    }
-                                    Spacer(Modifier.height(8.dp))
-                                }
                                 BoutonSecondaire("Trajet complet dans Google Maps", Modifier.fillMaxWidth(), R.drawable.ic_place) {
                                     Links.googleMapsTrip(ctx, r)
                                 }
@@ -247,7 +234,8 @@ private fun LignePanneau(lieu: String, km: Int, repere: (@Composable () -> Unit)
 
 /** La réponse d'abord : combien de pleins, et ce qu'il restera. */
 @Composable
-private fun Bilan(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit) {
+private fun Bilan(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit, onDemarrer: () -> Unit) {
+    val appli = LocalAppliNav.current
     val profil = remember(r, p) { profilAutonomie(r, p) }
     val reste = profil.last().autonomie.roundToInt()
     val panne = profil.firstOrNull { it.autonomie <= 0.0 }
@@ -274,7 +262,14 @@ private fun Bilan(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit
             },
             style = Type.corps, color = C.discret,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(14.dp))
+        BoutonPrincipal("Démarrer avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate, onDemarrer)
+        Text(
+            (r.stops.firstOrNull()?.let { "D'abord ${it.station.nom}${if (it.station.commune.isNotEmpty()) " à ${it.station.commune}" else ""}, puis la suite après le plein. " } ?: "") +
+                "Vous choisissez votre route dans ${appli.nom} avant de partir.",
+            style = Type.petit, color = C.discret, modifier = Modifier.padding(top = 8.dp),
+        )
+        Spacer(Modifier.height(10.dp))
         GrapheAutonomie(r, p)
         if (r.route.sansAutoroute) {
             Text(
@@ -336,8 +331,7 @@ private fun Borne() {
 }
 
 @Composable
-private fun Arret(s: PlannedStop, index: Int, moinsChere: Boolean, onAller: () -> Unit) {
-    val appli = LocalAppliNav.current
+private fun Arret(s: PlannedStop, moinsChere: Boolean) {
     val rs = s.station
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Entete(rs, moinsChere, detaillee = true)
@@ -345,6 +339,7 @@ private fun Arret(s: PlannedStop, index: Int, moinsChere: Boolean, onAller: () -
             "Vous arriverez avec environ ${s.rangeLeftOnArrivalKm.roundToInt()}\u00A0km de GPL.",
             style = Type.corps, color = C.encre,
         )
+        s.raison?.let { Text(it, style = Type.petit, color = C.orange) }
         Details(rs)
         s.backup?.let {
             Text(
@@ -353,11 +348,6 @@ private fun Arret(s: PlannedStop, index: Int, moinsChere: Boolean, onAller: () -
             )
         }
         Spacer(Modifier.height(6.dp))
-        BoutonPrincipal(
-            if (index == 0) "Y aller avec ${appli.nom}" else "${appli.nom} vers l'arrêt ${index + 1}",
-            Modifier.fillMaxWidth(), R.drawable.ic_navigate, onAller,
-        )
-        Spacer(Modifier.height(4.dp))
         Contacts(rs)
         Spacer(Modifier.height(8.dp))
     }
@@ -449,7 +439,6 @@ private fun Contacts(rs: RouteStation) {
 
 @Composable
 private fun LigneStation(rs: RouteStation, ouverte: Boolean, moinsChere: Boolean, onAller: () -> Unit, onClick: () -> Unit) {
-    val appli = LocalAppliNav.current
     Column(
         Modifier.fillMaxWidth().background(if (ouverte) C.fond else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
@@ -460,7 +449,7 @@ private fun LigneStation(rs: RouteStation, ouverte: Boolean, moinsChere: Boolean
         if (ouverte) {
             Details(rs)
             Spacer(Modifier.height(3.dp))
-            BoutonPrincipal("Y aller avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate, onAller)
+            BoutonSecondaire("Faire le plein ici plutôt", Modifier.fillMaxWidth(), R.drawable.ic_navigate, onAller)
             Contacts(rs)
         }
     }

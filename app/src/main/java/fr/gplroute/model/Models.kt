@@ -67,6 +67,8 @@ data class RouteStation(
     /** Heure de passage estimée, et état de la station à ce moment-là */
     val passage: LocalDateTime? = null,
     val auPassage: Ouverture? = null,
+    /** Retirée de la liste par le filtre d'horaires */
+    val masquee: Boolean = false,
 ) {
     val title: String
         get() = osm?.brand?.takeIf { it.isNotBlank() }
@@ -84,6 +86,8 @@ data class PlannedStop(
     val backup: RouteStation?,
     /** Autonomie GPL estimée restante à l'arrivée à la station */
     val rangeLeftOnArrivalKm: Double,
+    /** Pourquoi s'arrêter ici alors qu'il reste beaucoup de GPL */
+    val raison: String? = null,
 )
 
 data class PlanResult(

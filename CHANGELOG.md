@@ -2,6 +2,18 @@
 
 Les notes de chaque version publiée sur GitHub viennent de ce fichier.
 
+## [0.3.1] - 2026-12-27
+
+### Modifié
+- Un seul bouton « Démarrer avec Waze » en haut du résultat, au lieu d'un bouton par étape.
+- Waze s'ouvre sur l'aperçu de la destination : on y choisit sa route avant de partir.
+- La ville de passage est un simple repère. Waze n'y conduit plus.
+- Par défaut, seules les stations ouvertes en ce moment sont proposées.
+- « Faire le plein ici plutôt » remplace l'arrêt conseillé par la station choisie.
+
+### Ajouté
+- L'appli explique pourquoi un arrêt est conseillé tôt, par exemple quand les stations suivantes sont fermées.
+
 ## [0.3] - 2026-12-27
 
 ### Ajouté
