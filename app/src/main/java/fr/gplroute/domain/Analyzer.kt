@@ -124,6 +124,7 @@ object Analyzer {
             stops = stops,
             warnings = warnings,
             feedDownloadedAt = feed.downloadedAt,
+            kmEtape = route.etape?.let { proj.project(it.point.lat, it.point.lon).second } ?: 0.0,
         )
     }
 }

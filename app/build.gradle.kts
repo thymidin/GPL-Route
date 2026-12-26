@@ -21,11 +21,25 @@ android {
         versionName = appVersion
     }
 
+    // Clé unique, fournie par GitHub (voir scripts/creer-cle.sh). Sans elle, clé de débogage locale.
+    val cle = System.getenv("CLE_FICHIER")?.takeIf { it.isNotBlank() }
+    if (cle != null) {
+        signingConfigs.create("publication") {
+            storeFile = file(cle)
+            storePassword = System.getenv("CLE_MOT_DE_PASSE")
+            keyAlias = "gplroute"
+            keyPassword = System.getenv("CLE_MOT_DE_PASSE")
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Bêta distribuée hors Play Store : clé de débogage de la machine qui compile.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (cle != null) "publication" else "debug")
+        }
+        debug {
+            // S'installe à côté de la version publiée.
+            applicationIdSuffix = ".dev"
         }
     }
 

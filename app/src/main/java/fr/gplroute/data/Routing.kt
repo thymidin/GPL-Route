@@ -14,8 +14,9 @@ import java.util.Locale
  */
 object Routing {
 
-    fun route(a: LatLon, b: LatLon, orsKey: String?): Route =
-        cleanKey(orsKey).let { k -> if (k.isNotEmpty()) ors(a, b, k) else osrm(a, b) }
+    /** [pts] : départ, étapes éventuelles, arrivée. */
+    fun route(pts: List<LatLon>, orsKey: String?): Route =
+        cleanKey(orsKey).let { k -> if (k.isNotEmpty()) ors(pts, k) else osrm(pts) }
 
     /** Retire espaces, retours à la ligne et caractères invisibles ajoutés par le copier-coller. */
     fun cleanKey(raw: String?): String =
@@ -27,11 +28,11 @@ object Routing {
         "https://routing.openstreetmap.de/routed-car/route/v1/driving/",
     )
 
-    private fun osrm(a: LatLon, b: LatLon): Route {
+    fun osrm(pts: List<LatLon>): Route {
         val errors = ArrayList<String>()
         for (base in OSRM_SERVERS) {
             try {
-                return osrmAt(base, a, b)
+                return osrmAt(base, pts)
             } catch (e: Exception) {
                 errors += "• " + (e.message ?: e.toString())
             }
@@ -39,12 +40,9 @@ object Routing {
         throw IOException("Aucun service d'itinéraire gratuit n'a répondu :\n" + errors.joinToString("\n"))
     }
 
-    private fun osrmAt(base: String, a: LatLon, b: LatLon): Route {
-        val url = base + String.format(
-            Locale.US,
-            "%.6f,%.6f;%.6f,%.6f?overview=full&geometries=geojson&alternatives=false&steps=false",
-            a.lon, a.lat, b.lon, b.lat,
-        )
+    private fun osrmAt(base: String, pts: List<LatLon>): Route {
+        val url = base + pts.joinToString(";") { String.format(Locale.US, "%.6f,%.6f", it.lon, it.lat) } +
+            "?overview=full&geometries=geojson&alternatives=false&steps=false"
         val json = JSONObject(Http.get(url))
         if (json.optString("code") != "Ok") {
             throw IOException("Itinéraire impossible (OSRM) : " + json.optString("message", json.optString("code")))
@@ -58,12 +56,10 @@ object Routing {
         )
     }
 
-    private fun ors(a: LatLon, b: LatLon, key: String): Route {
+    private fun ors(pts: List<LatLon>, key: String): Route {
         val body = JSONObject().put(
             "coordinates",
-            JSONArray()
-                .put(JSONArray().put(a.lon).put(a.lat))
-                .put(JSONArray().put(b.lon).put(b.lat)),
+            JSONArray().also { t -> pts.forEach { p -> t.put(JSONArray().put(p.lon).put(p.lat)) } },
         ).toString()
         val json = JSONObject(
             Http.post(
@@ -84,7 +80,7 @@ object Routing {
         )
     }
 
-    private fun coords(arr: JSONArray): List<LatLon> {
+    fun coords(arr: JSONArray): List<LatLon> {
         val out = ArrayList<LatLon>(arr.length())
         for (i in 0 until arr.length()) {
             val c = arr.getJSONArray(i)

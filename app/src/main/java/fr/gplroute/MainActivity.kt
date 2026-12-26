@@ -27,9 +27,9 @@ class MainActivity : ComponentActivity() {
         // L'en-tête est toujours bleu : icônes de la barre d'état en blanc.
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
-            GplTheme {
+            val vm: MainViewModel = viewModel()
+            GplTheme(vm.form.apparence) {
                 Surface(Modifier.fillMaxSize()) {
-                    val vm: MainViewModel = viewModel()
                     App(vm)
                 }
             }

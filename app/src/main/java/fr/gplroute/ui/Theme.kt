@@ -86,8 +86,13 @@ val C: Palette
     @Composable get() = LocalPalette.current
 
 @Composable
-fun GplTheme(content: @Composable () -> Unit) {
-    val p = if (isSystemInDarkTheme()) Nuit else Jour
+fun GplTheme(apparence: Apparence = Apparence.AUTO, content: @Composable () -> Unit) {
+    val nuit = when (apparence) {
+        Apparence.AUTO -> isSystemInDarkTheme()
+        Apparence.JOUR -> false
+        Apparence.NUIT -> true
+    }
+    val p = if (nuit) Nuit else Jour
     val scheme = (if (p.dark) darkColorScheme() else lightColorScheme()).copy(
         primary = p.bleu,
         onPrimary = if (p.dark) Color(0xFF06264D) else Color.White,

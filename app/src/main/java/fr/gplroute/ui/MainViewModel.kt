@@ -19,7 +19,13 @@ import fr.gplroute.model.LatLon
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import fr.gplroute.model.Params
+import fr.gplroute.model.Etape
+import fr.gplroute.model.OsmStation
 import fr.gplroute.model.PlanResult
+import fr.gplroute.model.Route
+import fr.gplroute.data.Variantes
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,6 +53,12 @@ data class FormState(
     /** Coordonnées de l'adresse choisie dans la liste (null = à rechercher au calcul) */
     val departPoint: LatLon? = null,
     val arriveePoint: LatLon? = null,
+    /** Ville de passage facultative ; null = champ masqué */
+    val etape: String? = null,
+    val etapePoint: LatLon? = null,
+    val eviterAutoroutes: Boolean = false,
+    val appli: AppliNav = AppliNav.WAZE,
+    val apparence: Apparence = Apparence.AUTO,
 ) {
     /** Km parcourables avec un plein, ou null si les réglages sont incomplets. */
     val autonomiePlein: Double?
@@ -70,6 +82,12 @@ data class FormState(
 /** Façon d'estimer le GPL restant. */
 enum class ModeGpl { JAUGE, DERNIER_PLEIN }
 
+enum class AppliNav(val nom: String) { WAZE("Waze"), MAPS("Google Maps") }
+
+enum class Apparence(val nom: String) { AUTO("Automatique"), JOUR("Jour"), NUIT("Nuit") }
+
+enum class Ecran { ACCUEIL, REGLAGES, A_PROPOS }
+
 fun String.nombre(): Double? = trim().replace(',', '.').toDoubleOrNull()
 
 data class UiState(
@@ -83,6 +101,12 @@ data class UiState(
     val params: Params? = null,
     val departLabel: String = "",
     val arriveeLabel: String = "",
+    /** Trajets proposés, et celui qui est affiché */
+    val trajets: List<Route> = emptyList(),
+    val choisi: Int = 0,
+    /** Trajet en cours de calcul après un changement */
+    val enCours: Int? = null,
+    val avis: String? = null,
 ) {
     companion object { const val STEPS = 5 }
 }
@@ -94,6 +118,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var ui by mutableStateOf(UiState())
         private set
+    var ecran by mutableStateOf(Ecran.ACCUEIL)
 
     fun updateForm(f: FormState) {
         form = f
@@ -106,6 +131,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .putString("ors", f.orsKey)
             .putString("departPt", f.departPoint?.let { "${it.lat},${it.lon}" })
             .putString("arriveePt", f.arriveePoint?.let { "${it.lat},${it.lon}" })
+            .putString("etape", f.etape)
+            .putString("etapePt", f.etapePoint?.let { "${it.lat},${it.lon}" })
+            .putString("sansAutoroute", "${f.eviterAutoroutes}")
+            .putString("appli", f.appli.name).putString("apparence", f.apparence.name)
             .apply()
     }
 
@@ -127,6 +156,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             orsKey = prefs.getString("ors", d.orsKey) ?: d.orsKey,
             departPoint = parsePoint(prefs.getString("departPt", null)),
             arriveePoint = parsePoint(prefs.getString("arriveePt", null)),
+            etape = prefs.getString("etape", null)?.takeIf { it.isNotBlank() },
+            etapePoint = parsePoint(prefs.getString("etapePt", null)),
+            eviterAutoroutes = prefs.getString("sansAutoroute", null) == "true",
+            appli = AppliNav.entries.firstOrNull { it.name == prefs.getString("appli", null) } ?: d.appli,
+            apparence = Apparence.entries.firstOrNull { it.name == prefs.getString("apparence", null) } ?: d.apparence,
         )
     }
 
@@ -174,6 +208,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    var etapeSuggestions by mutableStateOf<List<Suggestion>>(emptyList())
+        private set
+    private var etapeJob: Job? = null
+
+    /** null retire l'étape, "" affiche un champ vide. */
+    fun onEtapeChange(text: String?) {
+        updateForm(form.copy(etape = text, etapePoint = null))
+        etapeJob?.cancel()
+        if (text == null || text.trim().length < 3) {
+            etapeSuggestions = emptyList(); return
+        }
+        etapeJob = viewModelScope.launch {
+            delay(350)
+            etapeSuggestions = withContext(Dispatchers.IO) {
+                runCatching { Geocoding.suggest(text) }.getOrDefault(emptyList())
+            }
+        }
+    }
+
+    fun pickEtape(s: Suggestion) {
+        etapeJob?.cancel()
+        updateForm(form.copy(etape = s.label, etapePoint = s.point))
+        etapeSuggestions = emptyList()
+    }
+
     fun pickDepart(s: Suggestion) {
         departJob?.cancel()
         updateForm(form.copy(depart = s.label, departPoint = s.point))
@@ -208,6 +267,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun clearResult() {
+        choixJob?.cancel()
+        session = null
         ui = UiState()
     }
 
@@ -215,13 +276,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (ui.busy) return
         departSuggestions = emptyList()
         arriveeSuggestions = emptyList()
+        etapeSuggestions = emptyList()
         val f = form
         val full = f.autonomiePlein
         val start = f.autonomieRestante
         val margin = f.margin.nombre()
         val detour = f.detour.nombre()
         if (full == null || start == null || margin == null || detour == null || full <= 0 || detour <= 0) {
-            ui = UiState(error = "Vérifiez les réglages de « Ma voiture » : réservoir, consommation et réserve.")
+            ui = UiState(error = "Vérifiez les réglages de la voiture : réservoir, consommation et réserve.")
             return
         }
         if (f.depart.isBlank() || f.arrivee.isBlank()) {
@@ -242,27 +304,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 stepName = "Recherche de l'adresse d'arrivée"
                 val dest = f.arriveePoint ?: withContext(Dispatchers.IO) { Geocoding.geocode(ctx, f.arrivee) }
+                val etape = f.etape?.takeIf { it.isNotBlank() }?.let { texte ->
+                    stepName = "Recherche de la ville de passage"
+                    val pt = f.etapePoint ?: withContext(Dispatchers.IO) { Geocoding.geocode(ctx, texte) }
+                    Etape(communeDe(texte), pt)
+                }
                 stepName = "Calcul de l'itinéraire"
 
-                ui = ui.copy(step = "Calcul de l'itinéraire", stepIndex = 2)
-                val route = withContext(Dispatchers.IO) { Routing.route(origin, dest, f.orsKey) }
+                ui = ui.copy(step = "Calcul des itinéraires", stepIndex = 2)
+                val pts = listOfNotNull(origin, etape?.point, dest)
+                val principal = withContext(Dispatchers.IO) { Routing.route(pts, f.orsKey) }.let {
+                    if (etape != null) it.copy(nom = "Par ${etape.nom}", etape = etape) else it
+                }
+                // Les autres trajets sont un plus : leur échec ne bloque rien.
+                val (libre, villes) = coroutineScope {
+                    val l = async(Dispatchers.IO) { runCatching { Variantes.sansAutoroute(pts, principal) }.getOrNull() }
+                    val v = async(Dispatchers.IO) {
+                        if (etape != null) emptyList()
+                        else runCatching { Variantes.parVilles(origin, dest, principal) }.getOrDefault(emptyList())
+                    }
+                    l.await()?.copy(etape = etape) to v.await()
+                }
+                val trajets = listOf(principal) + villes + listOfNotNull(libre)
+                val choisi = if (f.eviterAutoroutes && libre != null) trajets.size - 1 else 0
+                val avis = if (f.eviterAutoroutes && libre == null) {
+                    "Aucun trajet sans autoroute n'a été trouvé, ou le trajet le plus rapide n'en prend déjà pas."
+                } else null
 
                 stepName = "Téléchargement des prix officiels"
                 ui = ui.copy(step = "Téléchargement des prix officiels", stepIndex = 3)
                 val feed = withContext(Dispatchers.IO) { FuelFeed.load(ctx.cacheDir) }
 
                 ui = ui.copy(step = "Vérification avec OpenStreetMap", stepIndex = 4)
-                val bbox = Geo.bbox(route.points, Analyzer.searchRadiusKm(params) + 1.0)
+                val bbox = Geo.bbox(trajets.flatMap { it.points }, Analyzer.searchRadiusKm(params) + 1.0)
                 val osmTry = withContext(Dispatchers.IO) { runCatching { OsmLpg.fetch(bbox) } }
-                val osm = osmTry.getOrNull()
-                val osmError = osmTry.exceptionOrNull()?.message
                 stepName = "Sélection des stations"
 
                 ui = ui.copy(step = "Calcul du détour de chaque station", stepIndex = 5)
-                val result = withContext(Dispatchers.IO) {
-                    Analyzer.analyze(route, feed, osm, params, origin, dest, osmError, f.orsKey)
-                }
-                ui = UiState(result = result, params = params, departLabel = f.depart, arriveeLabel = f.arrivee)
+                val s = Session(origin, dest, feed, osmTry.getOrNull(), osmTry.exceptionOrNull()?.message, params, f.orsKey)
+                session = s
+                val result = withContext(Dispatchers.IO) { s.analyser(trajets[choisi]) }
+                s.resultats[choisi] = result
+                ui = UiState(
+                    result = result, params = params, departLabel = f.depart, arriveeLabel = f.arrivee,
+                    trajets = trajets, choisi = choisi, avis = avis,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -272,4 +358,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var stepName = ""
+
+    /** Données gardées pour passer d'un trajet à l'autre sans tout retélécharger. */
+    private class Session(
+        val origin: LatLon, val dest: LatLon, val feed: FuelFeed.Result,
+        val osm: List<OsmStation>?, val osmError: String?, val params: Params, val orsKey: String,
+    ) {
+        val resultats = HashMap<Int, PlanResult>()
+        fun analyser(r: Route) = Analyzer.analyze(r, feed, osm, params, origin, dest, osmError, orsKey)
+    }
+
+    private var session: Session? = null
+    private var choixJob: Job? = null
+
+    /** Affiche un autre trajet, en cherchant ses stations la première fois. */
+    fun choisirTrajet(i: Int) {
+        val s = session ?: return
+        val trajet = ui.trajets.getOrNull(i) ?: return
+        choixJob?.cancel()
+        s.resultats[i]?.let { ui = ui.copy(result = it, choisi = i, enCours = null, avis = null); return }
+        choixJob = viewModelScope.launch {
+            ui = ui.copy(enCours = i, avis = null)
+            try {
+                val r = withContext(Dispatchers.IO) { s.analyser(trajet) }
+                s.resultats[i] = r
+                if (session === s && ui.result != null) ui = ui.copy(result = r, choisi = i, enCours = null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (ui.result != null) ui = ui.copy(enCours = null, avis = "Ce trajet n'a pas pu être analysé.\n" + (e.message ?: ""))
+            }
+        }
+    }
 }

@@ -4,6 +4,9 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,7 +26,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,7 +63,10 @@ private enum class Tri(val texte: String) { TRAJET("Trajet"), PRIX("Prix"), DETO
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ResultScreen(r: PlanResult, p: Params, depart: String, arrivee: String, onBack: () -> Unit) {
+fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit, onBack: () -> Unit) {
+    val depart = ui.departLabel
+    val arrivee = ui.arriveeLabel
+    val appli = LocalAppliNav.current
     val ctx = LocalContext.current
     val liste = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -83,12 +88,14 @@ fun ResultScreen(r: PlanResult, p: Params, depart: String, arrivee: String, onBa
     }
 
     // Positions dans la liste : bilan, avis, départ, arrêts, arrivée, titre, autres stations.
+    val etape = r.route.etape
+    val rangEtape = r.stops.count { it.station.kmAlong < r.kmEtape }
     val premierArret = 1 + r.warnings.size + 1
-    val premiereAutre = premierArret + r.stops.size + 2
+    val premiereAutre = premierArret + r.stops.size + (if (etape != null) 1 else 0) + 2
     fun montrer(rs: RouteStation) {
         selection = rs.cle
         val i = arrets.indexOf(rs.cle)
-        val cible = if (i >= 0) premierArret + i else premiereAutre + autres.indexOfFirst { it.cle == rs.cle }
+        val cible = if (i >= 0) premierArret + i + (if (etape != null && i >= rangEtape) 1 else 0) else premiereAutre + autres.indexOfFirst { it.cle == rs.cle }
         scope.launch { liste.animateScrollToItem(cible.coerceAtLeast(0)) }
     }
 
@@ -112,23 +119,46 @@ fun ResultScreen(r: PlanResult, p: Params, depart: String, arrivee: String, onBa
                         contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        item { Bilan(r, p) }
+                        item { Bilan(r, p, ui, onTrajet) }
                         items(r.warnings) { Avis(it, C.orange, Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) }
 
                         item {
-                            Etape(haut = false, bas = true, repere = { Borne() }) {
+                            EtapeRoute(haut = false, bas = true, repere = { Borne() }) {
                                 Text(communeDe(depart), style = Type.nom, color = C.encre)
                                 Text("Départ avec ${p.startRangeKm.roundToInt()} km de GPL", style = Type.petit, color = C.discret)
                             }
                         }
-                        itemsIndexed(r.stops) { i, s ->
-                            Etape(haut = true, bas = true, repere = { Pastille(i + 1) }) { Arret(s, i, s.station.cle == moinsChere) }
+                        for (i in 0..r.stops.size) {
+                            if (etape != null && i == rangEtape) {
+                                item {
+                                    EtapeRoute(haut = true, bas = true, repere = { Borne() }) {
+                                        Text("Passage par ${etape.nom}", style = Type.nom, color = C.encre)
+                                        Text(
+                                            "Km ${r.kmEtape.roundToInt()}. ${appli.nom} choisit sa propre route : pour suivre ce trajet, faites-vous d'abord guider jusqu'ici.",
+                                            style = Type.petit, color = C.discret,
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        BoutonSecondaire("${appli.nom} vers ${etape.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate) {
+                                            Links.naviguer(ctx, appli, etape.point.lat, etape.point.lon)
+                                        }
+                                    }
+                                }
+                            }
+                            r.stops.getOrNull(i)?.let { s ->
+                                item { EtapeRoute(haut = true, bas = true, repere = { Pastille(i + 1) }) { Arret(s, i, s.station.cle == moinsChere) } }
+                            }
                         }
                         item {
-                            Etape(haut = true, bas = false, repere = { Borne() }) {
+                            EtapeRoute(haut = true, bas = false, repere = { Borne() }) {
                                 Text(communeDe(arrivee), style = Type.nom, color = C.encre)
                                 Text("Arrivée à ${r.totalKm.roundToInt()} km", style = Type.petit, color = C.discret)
                                 Spacer(Modifier.height(12.dp))
+                                if (r.stops.isEmpty()) {
+                                    BoutonPrincipal("Y aller avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate) {
+                                        Links.naviguer(ctx, appli, r.destination.lat, r.destination.lon)
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                }
                                 BoutonSecondaire("Trajet complet dans Google Maps", Modifier.fillMaxWidth(), R.drawable.ic_place) {
                                     Links.googleMapsTrip(ctx, r)
                                 }
@@ -166,7 +196,7 @@ fun ResultScreen(r: PlanResult, p: Params, depart: String, arrivee: String, onBa
                 },
             ) {
                 Box(Modifier.fillMaxWidth().height(maxHeight - feuille + 18.dp)) {
-                    RouteMap(r, selection, ::montrer, Modifier.fillMaxSize())
+                    RouteMap(r, ui.trajets, ui.choisi, selection, ::montrer, onTrajet, Modifier.fillMaxSize())
                     Text(
                         "© IGN, © OpenStreetMap",
                         style = Type.petit.copy(fontSize = Type.petit.fontSize * 0.8f), color = C.discret,
@@ -216,11 +246,14 @@ private fun LignePanneau(lieu: String, km: Int, repere: (@Composable () -> Unit)
 
 /** La réponse d'abord : combien de pleins, et ce qu'il restera. */
 @Composable
-private fun Bilan(r: PlanResult, p: Params) {
+private fun Bilan(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit) {
     val profil = remember(r, p) { profilAutonomie(r, p) }
     val reste = profil.last().autonomie.roundToInt()
     val panne = profil.firstOrNull { it.autonomie <= 0.0 }
-    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 14.dp)) {
+    Column(Modifier.padding(top = 6.dp, bottom = 14.dp)) {
+    if (ui.trajets.size > 1) ChoixTrajet(ui, onTrajet)
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        ui.avis?.let { Avis(it, C.orange, Modifier.padding(bottom = 12.dp)) }
         Text(
             when {
                 panne != null && r.stops.isEmpty() -> "Pas de plein possible sur ce trajet"
@@ -242,12 +275,43 @@ private fun Bilan(r: PlanResult, p: Params) {
         )
         Spacer(Modifier.height(8.dp))
         GrapheAutonomie(r, p)
+        if (r.route.sansAutoroute) {
+            Text(
+                "Pensez à activer « Éviter les autoroutes » dans ${LocalAppliNav.current.nom}, sinon il vous y ramènera.",
+                style = Type.petit, color = C.discret, modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+    }
+    }
+}
+
+/** Les trajets possibles, à toucher ici ou sur la carte. */
+@Composable
+private fun ChoixTrajet(ui: UiState, onTrajet: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ui.trajets.forEachIndexed { i, t ->
+            val actif = i == (ui.enCours ?: ui.choisi)
+            Column(
+                Modifier.clip(RoundedCornerShape(10.dp)).background(if (actif) C.panneau else C.creux)
+                    .selectable(selected = actif, role = Role.RadioButton) { onTrajet(i) }
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            ) {
+                Text(t.nom, style = Type.nom, color = if (actif) Color.White else C.encre, maxLines = 1)
+                Text(
+                    if (i == ui.enCours) "Recherche des stations" else "${duree(t.durationMin)}, ${t.distanceKm.roundToInt()} km",
+                    style = Type.petit, color = if (actif) Color.White.copy(alpha = 0.85f) else C.discret, maxLines = 1,
+                )
+            }
+        }
     }
 }
 
 /** Une étape de la feuille de route, accrochée au trait de la route. */
 @Composable
-private fun Etape(haut: Boolean, bas: Boolean, repere: @Composable () -> Unit, contenu: @Composable () -> Unit) {
+private fun EtapeRoute(haut: Boolean, bas: Boolean, repere: @Composable () -> Unit, contenu: @Composable () -> Unit) {
     val route = C.bleu
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp).drawBehind {
@@ -273,6 +337,7 @@ private fun Borne() {
 @Composable
 private fun Arret(s: PlannedStop, index: Int, moinsChere: Boolean) {
     val ctx = LocalContext.current
+    val appli = LocalAppliNav.current
     val rs = s.station
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Entete(rs, moinsChere)
@@ -289,9 +354,9 @@ private fun Arret(s: PlannedStop, index: Int, moinsChere: Boolean) {
         }
         Spacer(Modifier.height(6.dp))
         BoutonPrincipal(
-            if (index == 0) "Y aller avec Waze" else "Waze vers l'arrêt ${index + 1}",
+            if (index == 0) "Y aller avec ${appli.nom}" else "${appli.nom} vers l'arrêt ${index + 1}",
             Modifier.fillMaxWidth(), R.drawable.ic_navigate,
-        ) { Links.waze(ctx, rs.lat, rs.lon) }
+        ) { Links.naviguer(ctx, appli, rs.lat, rs.lon) }
         Spacer(Modifier.height(4.dp))
         Contacts(rs)
         Spacer(Modifier.height(8.dp))
@@ -373,6 +438,7 @@ private fun Contacts(rs: RouteStation) {
 @Composable
 private fun LigneStation(rs: RouteStation, ouverte: Boolean, moinsChere: Boolean, onClick: () -> Unit) {
     val ctx = LocalContext.current
+    val appli = LocalAppliNav.current
     Column(
         Modifier.fillMaxWidth().background(if (ouverte) C.fond else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
@@ -383,7 +449,7 @@ private fun LigneStation(rs: RouteStation, ouverte: Boolean, moinsChere: Boolean
         if (ouverte) {
             Details(rs)
             Spacer(Modifier.height(3.dp))
-            BoutonPrincipal("Y aller avec Waze", Modifier.fillMaxWidth(), R.drawable.ic_navigate) { Links.waze(ctx, rs.lat, rs.lon) }
+            BoutonPrincipal("Y aller avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate) { Links.naviguer(ctx, appli, rs.lat, rs.lon) }
             Contacts(rs)
         }
     }

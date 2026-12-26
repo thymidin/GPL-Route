@@ -24,7 +24,20 @@ jobs:
           java-version: "21"
           cache: gradle
 
+      - name: Clé de signature
+        env:
+          CLE_BASE64: ${{ secrets.CLE_BASE64 }}
+        run: |
+          if [ -n "$CLE_BASE64" ]; then
+            echo "$CLE_BASE64" | base64 -d > "$RUNNER_TEMP/gplroute.p12"
+            echo "CLE_FICHIER=$RUNNER_TEMP/gplroute.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Secret CLE_BASE64 absent : APK signé avec une clé temporaire (lancer scripts/creer-cle.sh)"
+          fi
+
       - name: Build
+        env:
+          CLE_MOT_DE_PASSE: ${{ secrets.CLE_MOT_DE_PASSE }}
         run: |
           ./gradlew assembleRelease
           mkdir -p dist

@@ -21,6 +21,8 @@ import fr.gplroute.R
 import fr.gplroute.domain.Reliability
 import fr.gplroute.model.LatLon
 import fr.gplroute.model.PlanResult
+import fr.gplroute.domain.Geo
+import fr.gplroute.model.Route
 import fr.gplroute.model.RouteStation
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.util.BoundingBox
@@ -68,10 +70,14 @@ private class MapMemo {
 }
 
 @Composable
-fun RouteMap(result: PlanResult, selection: String?, onSelect: (RouteStation) -> Unit, modifier: Modifier = Modifier) {
+fun RouteMap(
+    result: PlanResult, trajets: List<Route>, choisi: Int, selection: String?,
+    onSelect: (RouteStation) -> Unit, onTrajet: (Int) -> Unit, modifier: Modifier = Modifier,
+) {
     val ctx = LocalContext.current
     val c = C
     val memo = remember { MapMemo() }
+    val traces = remember(trajets) { trajets.map { t -> Geo.decimate(t.points, 0.3).map { GeoPoint(it.lat, it.lon) } } }
     val map = remember {
         MapView(ctx).apply {
             setTileSource(PLAN_IGN)
@@ -99,6 +105,21 @@ fun RouteMap(result: PlanResult, selection: String?, onSelect: (RouteStation) ->
 
             val pts = result.displayPoints.map { GeoPoint(it.lat, it.lon) }
             val d = ctx.resources.displayMetrics.density
+            // Les autres trajets, en gris : on les touche pour les choisir.
+            traces.forEachIndexed { i, trace ->
+                if (i != choisi) for ((couleur, largeur) in listOf(c.surface.toArgb() to 8f, c.discret.toArgb() to 4f)) {
+                    m.overlays.add(
+                        Polyline(m).apply {
+                            setPoints(trace)
+                            outlinePaint.color = couleur
+                            outlinePaint.strokeWidth = largeur * d
+                            outlinePaint.strokeCap = Paint.Cap.ROUND
+                            outlinePaint.strokeJoin = Paint.Join.ROUND
+                            setOnClickListener { _, _, _ -> onTrajet(i); true }
+                        }
+                    )
+                }
+            }
             for ((couleur, largeur) in listOf(c.surface.toArgb() to 9f, (if (c.dark) c.bleu else c.panneau).toArgb() to 5f)) {
                 m.overlays.add(
                     Polyline(m).apply {
@@ -145,7 +166,7 @@ fun RouteMap(result: PlanResult, selection: String?, onSelect: (RouteStation) ->
 
             if (memo.cadre !== result && pts.size >= 2) {
                 memo.cadre = result
-                val boite = BoundingBox.fromGeoPoints(pts)
+                val boite = BoundingBox.fromGeoPoints(traces.flatten().ifEmpty { pts })
                 val marge = (38 * d).toInt()
                 if (m.isLayoutOccurred) m.zoomToBoundingBox(boite, false, marge)
                 else m.addOnFirstLayoutListener { _, _, _, _, _ -> m.zoomToBoundingBox(boite, false, marge) }

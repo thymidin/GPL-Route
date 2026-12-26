@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,14 +31,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -69,6 +63,7 @@ fun FormScreen(vm: MainViewModel) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             PanneauSaisie(vm)
             Suggestions(vm.departSuggestions) { vm.pickDepart(it); focus.clearFocus() }
+            Suggestions(vm.etapeSuggestions) { vm.pickEtape(it); focus.clearFocus() }
             Suggestions(vm.arriveeSuggestions) { vm.pickArrivee(it); focus.clearFocus() }
 
             Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
@@ -146,7 +141,7 @@ private fun GplRestant(vm: MainViewModel) {
                 C.orange,
             )
             ModeGpl.DERNIER_PLEIN -> Text(
-                "Calculé avec ${f.reservoir} L et ${f.conso} L/100 km, à régler dans « Ma voiture ». Ne comptez pas les km roulés à l'essence.",
+                "Calculé avec ${f.reservoir} L et ${f.conso} L/100 km, à régler dans les Réglages. Ne comptez pas les km roulés à l'essence.",
                 style = Type.petit, color = C.discret,
             )
         }
@@ -172,9 +167,12 @@ private fun PanneauSaisie(vm: MainViewModel) {
 
     Column(
         Modifier.fillMaxWidth().background(C.panneau).statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 20.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp)
     ) {
-        Text("GPL Route", style = Type.panneau, color = Color.White, modifier = Modifier.padding(start = 2.dp, bottom = 12.dp))
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("GPL Route", style = Type.panneau, color = Color.White, modifier = Modifier.weight(1f).padding(start = 2.dp))
+            GlyphButton(R.drawable.ic_settings, "Réglages", Color.White) { focus.clearFocus(); vm.ecran = Ecran.REGLAGES }
+        }
         Row(
             Modifier.fillMaxWidth().border(2.dp, Color.White, RoundedCornerShape(12.dp)).padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -185,6 +183,12 @@ private fun PanneauSaisie(vm: MainViewModel) {
                     else GlyphButton(R.drawable.ic_clear, "Effacer le départ", Color.White.copy(alpha = 0.8f)) { vm.onDepartChange("") }
                 }
                 HorizontalDivider(color = Color.White.copy(alpha = 0.35f), thickness = 1.dp)
+                f.etape?.let { etape ->
+                    ChampLieu("Passer par", "Ville ou adresse", etape, { vm.onEtapeChange(it) }, ImeAction.Next) {
+                        GlyphButton(R.drawable.ic_clear, "Retirer l'étape", Color.White.copy(alpha = 0.8f)) { focus.clearFocus(); vm.onEtapeChange(null) }
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.35f), thickness = 1.dp)
+                }
                 ChampLieu("Arrivée", "Adresse ou ville", f.arrivee, vm::onArriveeChange, ImeAction.Done) {
                     if (f.arrivee.isNotEmpty()) {
                         GlyphButton(R.drawable.ic_clear, "Effacer l'arrivée", Color.White.copy(alpha = 0.8f)) { vm.onArriveeChange("") }
@@ -193,6 +197,17 @@ private fun PanneauSaisie(vm: MainViewModel) {
             }
             GlyphButton(R.drawable.ic_swap, "Inverser départ et arrivée", Color.White) { vm.swap() }
         }
+        if (f.etape == null) {
+            Row(
+                Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { vm.onEtapeChange("") }
+                    .padding(horizontal = 4.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Glyph(R.drawable.ic_add, Color.White, 20.dp)
+                Spacer(Modifier.width(8.dp))
+                Text("Passer par une ville", style = Type.nom, color = Color.White)
+            }
+        } else Spacer(Modifier.height(10.dp))
     }
 }
 
@@ -249,52 +264,25 @@ private fun Suggestions(liste: List<Suggestion>, onChoix: (Suggestion) -> Unit) 
     }
 }
 
-/** Réglages qu'on ne change presque jamais : repliés par défaut. */
+/** Rappel des réglages de la voiture, modifiables dans l'écran Réglages. */
 @Composable
 private fun Vehicule(vm: MainViewModel) {
-    var ouvert by rememberSaveable { mutableStateOf(false) }
     val f = vm.form
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.surface)) {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { ouvert = !ouvert }.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Ma voiture", style = Type.nom, color = C.encre)
-                Text("${f.reservoir} L à ${f.conso} L/100 km, réserve de ${f.margin} km", style = Type.petit, color = C.discret)
-            }
-            Box(Modifier.rotate(if (ouvert) 180f else 0f)) {
-                Glyph(R.drawable.ic_more, C.discret, description = if (ouvert) "Replier" else "Modifier")
-            }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.surface)
+            .clickable(role = Role.Button) { vm.ecran = Ecran.REGLAGES }.padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Ma voiture", style = Type.nom, color = C.encre)
+            Text("${f.reservoir} L à ${f.conso} L/100 km, réserve de ${f.margin} km", style = Type.petit, color = C.discret)
         }
-        AnimatedVisibility(ouvert) {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ChampNombre("Réservoir GPL (L)", f.reservoir, Modifier.weight(1f)) { vm.updateForm(vm.form.copy(reservoir = it)) }
-                    ChampNombre("Conso (L/100 km)", f.conso, Modifier.weight(1f), decimal = true) { vm.updateForm(vm.form.copy(conso = it)) }
-                }
-                ChampNombre("Réserve à garder (km)", f.margin, Modifier.fillMaxWidth()) { vm.updateForm(vm.form.copy(margin = it)) }
-                Text(
-                    "Réservoir : litres réellement utilisables, soit 80 % de sa taille. " +
-                        "Conso : litres remis à la pompe, divisés par les km roulés, fois 100.",
-                    style = Type.petit, color = C.discret,
-                )
-                OutlinedTextField(
-                    value = f.orsKey,
-                    onValueChange = { vm.updateForm(vm.form.copy(orsKey = it)) },
-                    label = { Text("Clé OpenRouteService", style = Type.petit) },
-                    supportingText = { Text("Facultative. Sans clé, un service d'itinéraire gratuit est utilisé.", style = Type.petit) },
-                    singleLine = true,
-                    textStyle = Type.corps,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
+        Glyph(R.drawable.ic_open, C.discret, description = "Modifier")
     }
 }
 
 @Composable
-private fun ChampNombre(libelle: String, valeur: String, modifier: Modifier, decimal: Boolean = false, onChange: (String) -> Unit) {
+fun ChampNombre(libelle: String, valeur: String, modifier: Modifier, decimal: Boolean = false, onChange: (String) -> Unit) {
     OutlinedTextField(
         value = valeur,
         onValueChange = { t -> onChange(t.filter { it.isDigit() || (decimal && it in ",.") }.take(4)) },

@@ -13,12 +13,13 @@ _Maquette : carte schématique, stations et prix d'exemple._
 1. Sur le téléphone (Android 8 ou plus récent), ouvrez la page **Releases** et téléchargez le fichier `.apk`.
 2. Ouvrez-le et autorisez l'installation depuis cette source.
 
-Les APK de la bêta sont signés avec une clé temporaire : si une mise à jour est refusée, désinstallez l'ancienne version.
+Si une mise à jour est refusée, désinstallez l'ancienne version : la v0.1 était signée avec une clé temporaire.
 
 ## Fonctions
 
 - Suggestions d'adresses pendant la saisie, ou départ de votre position.
 - GPL restant estimé de deux façons, au choix : niveau de la jauge, ou km roulés depuis le dernier plein avec votre consommation.
+- Plusieurs trajets au choix : le plus rapide, par une autre ville, sans autoroute, ou par la ville que vous indiquez.
 - Arrêts conseillés selon l'autonomie et la réserve à garder, avec une station de secours.
 - Détour réel de chaque station, en minutes et en kilomètres.
 - Fiabilité de chaque station, d'après la date du dernier prix déclaré et OpenStreetMap.

@@ -39,7 +39,14 @@ data class Route(
     val distanceKm: Double,
     val durationMin: Double,
     val provider: String,
+    val nom: String = "Le plus rapide",
+    /** Ville de passage imposée, s'il y en a une */
+    val etape: Etape? = null,
+    val sansAutoroute: Boolean = false,
 )
+
+/** Lieu par lequel le trajet doit passer. */
+data class Etape(val nom: String, val point: LatLon)
 
 data class RouteStation(
     val lat: Double,
@@ -85,6 +92,8 @@ data class PlanResult(
     val stops: List<PlannedStop>,
     val warnings: List<String>,
     val feedDownloadedAt: Long,
+    /** Position de la ville de passage, en km depuis le départ */
+    val kmEtape: Double = 0.0,
 )
 
 data class Params(

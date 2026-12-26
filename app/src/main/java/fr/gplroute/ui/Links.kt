@@ -13,13 +13,26 @@ import java.util.Locale
 object Links {
     private fun ll(lat: Double, lon: Double) = String.format(Locale.US, "%.6f,%.6f", lat, lon)
 
+    fun page(ctx: Context, url: String) = open(ctx, url, "Aucun navigateur trouvé.")
+
+    /** Navigation vers un point avec l'appli choisie dans les réglages. */
+    fun naviguer(ctx: Context, appli: AppliNav, lat: Double, lon: Double) = when (appli) {
+        AppliNav.WAZE -> waze(ctx, lat, lon)
+        AppliNav.MAPS -> open(
+            ctx, "https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate&destination=${ll(lat, lon)}",
+            "Impossible d'ouvrir Google Maps.",
+        )
+    }
+
     /** Waze n'accepte qu'une destination par lien. */
     fun waze(ctx: Context, lat: Double, lon: Double) =
         open(ctx, "https://waze.com/ul?ll=${ll(lat, lon)}&navigate=yes", "Waze n'est pas installé.")
 
     /** Google Maps : trajet avec les arrêts GPL (3 arrêts maximum, limite prudente sur mobile). */
     fun googleMapsTrip(ctx: Context, r: PlanResult) {
-        val wps = r.stops.take(3).joinToString("|") { ll(it.station.lat, it.station.lon) }
+        val passages = r.stops.map { it.station.kmAlong to ll(it.station.lat, it.station.lon) } +
+            listOfNotNull(r.route.etape?.let { r.kmEtape to ll(it.point.lat, it.point.lon) })
+        val wps = passages.sortedBy { it.first }.take(3).joinToString("|") { it.second }
         val url = buildString {
             append("https://www.google.com/maps/dir/?api=1&travelmode=driving")
             append("&origin=").append(ll(r.origin.lat, r.origin.lon))
