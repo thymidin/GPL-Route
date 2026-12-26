@@ -2,6 +2,15 @@
 
 Les notes de chaque version publiée sur GitHub viennent de ce fichier.
 
+## [0.2.1] - 2026-12-27
+
+### Corrigé
+- Le détour est maintenant calculé par la route. Une erreur dans la requête faisait afficher une estimation à vol d'oiseau pour toutes les stations.
+- Les stations sans prix GPL déclaré à l'État ne sont plus affichées : beaucoup n'en vendent pas. Un réglage permet de les montrer.
+
+### Modifié
+- Le détour est donné en minutes et en kilomètres. S'il n'a pas pu être calculé, l'appli l'indique au lieu de l'estimer.
+
 ## [0.2] - 2026-12-27
 
 ### Ajouté

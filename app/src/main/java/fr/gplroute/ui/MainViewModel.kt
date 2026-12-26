@@ -57,6 +57,7 @@ data class FormState(
     val etape: String? = null,
     val etapePoint: LatLon? = null,
     val eviterAutoroutes: Boolean = false,
+    val sansPrix: Boolean = false,
     val appli: AppliNav = AppliNav.WAZE,
     val apparence: Apparence = Apparence.AUTO,
 ) {
@@ -133,7 +134,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .putString("arriveePt", f.arriveePoint?.let { "${it.lat},${it.lon}" })
             .putString("etape", f.etape)
             .putString("etapePt", f.etapePoint?.let { "${it.lat},${it.lon}" })
-            .putString("sansAutoroute", "${f.eviterAutoroutes}")
+            .putString("sansAutoroute", "${f.eviterAutoroutes}").putString("sansPrix", "${f.sansPrix}")
             .putString("appli", f.appli.name).putString("apparence", f.apparence.name)
             .apply()
     }
@@ -159,6 +160,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             etape = prefs.getString("etape", null)?.takeIf { it.isNotBlank() },
             etapePoint = parsePoint(prefs.getString("etapePt", null)),
             eviterAutoroutes = prefs.getString("sansAutoroute", null) == "true",
+            sansPrix = prefs.getString("sansPrix", null) == "true",
             appli = AppliNav.entries.firstOrNull { it.name == prefs.getString("appli", null) } ?: d.appli,
             apparence = Apparence.entries.firstOrNull { it.name == prefs.getString("apparence", null) } ?: d.apparence,
         )
@@ -290,7 +292,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ui = UiState(error = "Indiquez un départ et une arrivée.")
             return
         }
-        val params = Params(full, start.coerceAtMost(full), margin, detour)
+        val params = Params(full, start.coerceAtMost(full), margin, detour, f.sansPrix)
         val ctx = getApplication<Application>()
 
         viewModelScope.launch {

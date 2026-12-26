@@ -102,4 +102,6 @@ data class Params(
     val marginKm: Double,
     /** Allongement maximal accepté, en minutes */
     val maxDetourMin: Double,
+    /** Afficher aussi les stations connues d'OpenStreetMap seulement, sans prix officiel */
+    val sansPrix: Boolean = false,
 )

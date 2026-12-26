@@ -70,11 +70,15 @@ object Analyzer {
             cands.add(Cand(st.lat, st.lon, st, o, d, along))
         }
         osmNear.forEachIndexed { i, t ->
-            if (i !in usedOsm) cands.add(Cand(t.first.lat, t.first.lon, null, t.first, t.second, t.third))
+            if (p.sansPrix && i !in usedOsm) cands.add(Cand(t.first.lat, t.first.lon, null, t.first, t.second, t.third))
         }
 
         // 3. Vrai allongement du trajet (temps et distance) par le service d'itinéraire
-        val extras = Detours.compute(proj, cands.map { LatLon(it.lat, it.lon) to it.along }, orsKey)
+        val extras = Detours.compute(
+            Geo.Projector(route.points),
+            cands.map { LatLon(it.lat, it.lon) to if (proj.totalKm > 0) it.along / proj.totalKm else 0.0 },
+            orsKey,
+        )
         var estimatedCount = 0
         val list = ArrayList<RouteStation>()
         cands.forEachIndexed { i, c ->
@@ -84,7 +88,7 @@ object Analyzer {
             if (ex != null) {
                 extraKm = ex.km; extraMin = ex.min
             } else {
-                // Estimation prudente : aller-retour, routes sinueuses, ~40 km/h
+                // Aucun service n'a répondu : valeur prudente pour l'autonomie, jamais affichée comme un détour
                 estimatedCount++
                 extraKm = c.crow * 2 * 1.4
                 extraMin = extraKm / 40.0 * 60.0 + 1.0
@@ -108,7 +112,7 @@ object Analyzer {
         if (feed.stale) warnings += "Impossible de télécharger les derniers prix : affichage de la dernière version enregistrée."
         if (osm == null) warnings += "OpenStreetMap (serveurs Overpass) ne répond pas : stations non vérifiées par une 2ᵉ source. Le calcul reste valable." +
             (osmError?.let { "\nDétail : $it" } ?: "")
-        if (estimatedCount > 0) warnings += "Détour estimé (et non calculé) pour $estimatedCount station(s) : le service d'itinéraire n'a pas répondu."
+        if (estimatedCount > 0) warnings += "Le détour de $estimatedCount station(s) n'a pas pu être calculé : le service d'itinéraire n'a pas répondu."
         if (list.none { it.official != null }) {
             warnings += "Aucune station GPL à moins de ${p.maxDetourMin.toInt()} min de détour. Augmentez le détour max. accepté."
         }

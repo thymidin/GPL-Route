@@ -96,7 +96,7 @@ object Variantes {
         return r.takeIf { different(it, principal) }
     }
 
-    private fun ign(pts: List<LatLon>, sansAutoroute: Boolean): Route {
+    fun ign(pts: List<LatLon>, sansAutoroute: Boolean): Route {
         fun p(l: LatLon) = String.format(Locale.US, "%.6f,%.6f", l.lon, l.lat)
         val url = buildString {
             append("https://data.geopf.fr/navigation/itineraire?resource=bdtopo-osrm&profile=car&optimization=fastest")

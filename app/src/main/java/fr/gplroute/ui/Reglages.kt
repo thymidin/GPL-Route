@@ -84,20 +84,18 @@ fun ReglagesScreen(vm: MainViewModel) {
         }
         Groupe("Navigation") {
             Choix(AppliNav.entries.map { it to it.nom }, f.appli) { vm.updateForm(vm.form.copy(appli = it)) }
-            Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Switch) { vm.updateForm(vm.form.copy(eviterAutoroutes = !vm.form.eviterAutoroutes)) },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                    Text("Éviter les autoroutes", style = Type.nom, color = C.encre)
-                    Note("Affiche d'abord le trajet sans autoroute. Réglez aussi cette option dans ${f.appli.nom}.")
-                }
-                Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = f.eviterAutoroutes, onCheckedChange = null,
-                    colors = SwitchDefaults.colors(checkedTrackColor = C.bleu, checkedThumbColor = C.surface),
-                )
-            }
+            Interrupteur(
+                "Éviter les autoroutes",
+                "Affiche d'abord le trajet sans autoroute. Réglez aussi cette option dans ${f.appli.nom}.",
+                f.eviterAutoroutes,
+            ) { vm.updateForm(vm.form.copy(eviterAutoroutes = it)) }
+        }
+        Groupe("Stations") {
+            Interrupteur(
+                "Montrer aussi les stations sans prix",
+                "Connues d'OpenStreetMap mais sans prix GPL déclaré à l'État : beaucoup n'en vendent pas ou plus.",
+                f.sansPrix,
+            ) { vm.updateForm(vm.form.copy(sansPrix = it)) }
         }
         Groupe("Apparence") {
             Choix(Apparence.entries.map { it to it.nom }, f.apparence) { vm.updateForm(vm.form.copy(apparence = it)) }
@@ -114,6 +112,24 @@ fun ReglagesScreen(vm: MainViewModel) {
             Note("Laissez vide pour utiliser le service gratuit OSRM.")
         }
         Lignes(listOf("À propos de GPL Route" to { vm.ecran = Ecran.A_PROPOS }))
+    }
+}
+
+@Composable
+private fun Interrupteur(titre: String, note: String, actif: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!actif) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+            Text(titre, style = Type.nom, color = C.encre)
+            Note(note)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(
+            checked = actif, onCheckedChange = null,
+            colors = SwitchDefaults.colors(checkedTrackColor = C.bleu, checkedThumbColor = C.surface),
+        )
     }
 }
 

@@ -50,9 +50,10 @@ val RouteStation.prix: String?
 
 val RouteStation.detour: String
     get() {
+        if (estimated) return "détour non calculé"
         val min = extraMin.roundToInt()
-        val base = if (min < 1) "sans détour" else "+$min min"
-        return if (estimated) "$base (estimé)" else base
+        if (min < 1) return "sans détour"
+        return "+$min min" + if (extraKm >= 0.95) " et ${extraKm.roundToInt()} km" else ""
     }
 
 val RouteStation.cle: String get() = official?.id ?: "osm-$lat-$lon"

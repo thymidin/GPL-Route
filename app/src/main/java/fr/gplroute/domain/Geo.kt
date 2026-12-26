@@ -75,31 +75,12 @@ object Geo {
             return lo
         }
 
-        /** Point de la route situé à [km] du départ. */
-        fun pointAt(km: Double): LatLon {
-            if (pts.size < 2) return pts.first()
+        /** Point exact du tracé le plus proche de [km], avec sa position réelle. */
+        fun sommetA(km: Double): Pair<LatLon, Double> {
+            if (pts.size < 2) return pts.first() to 0.0
             val i = segmentAt(km.coerceIn(0.0, totalKm))
-            val len = segLen[i]
-            val t = if (len <= 0.0) 0.0 else ((km - cum[i]) / len).coerceIn(0.0, 1.0)
-            val a = pts[i]
-            val b = pts[i + 1]
-            return LatLon(a.lat + t * (b.lat - a.lat), a.lon + t * (b.lon - a.lon))
-        }
-
-        /** Cap de circulation (0–359°) sur la route à [km] du départ. */
-        fun bearingAt(km: Double): Int {
-            if (pts.size < 2) return 0
-            var i = segmentAt(km.coerceIn(0.0, totalKm))
-            while (i < pts.size - 2 && segLen[i] < 0.01) i++
-            val a = pts[i]
-            val b = pts[i + 1]
-            val f1 = Math.toRadians(a.lat)
-            val f2 = Math.toRadians(b.lat)
-            val dl = Math.toRadians(b.lon - a.lon)
-            val y = sin(dl) * cos(f2)
-            val x = cos(f1) * sin(f2) - sin(f1) * cos(f2) * cos(dl)
-            val deg = Math.toDegrees(kotlin.math.atan2(y, x))
-            return ((deg + 360.0) % 360.0).toInt()
+            val k = if (km - cum[i] <= cum[i + 1] - km) i else i + 1
+            return pts[k] to cum[k]
         }
 
         /** @return Pair(distance à la route en km, km depuis le départ) */
