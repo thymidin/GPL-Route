@@ -1,0 +1,129 @@
+package fr.gplroute.domain
+
+import fr.gplroute.data.Detours
+import fr.gplroute.data.FuelFeed
+import fr.gplroute.model.LatLon
+import fr.gplroute.model.OsmStation
+import fr.gplroute.model.Params
+import fr.gplroute.model.PlanResult
+import fr.gplroute.model.Route
+import fr.gplroute.model.RouteStation
+import fr.gplroute.model.Station
+import java.time.LocalDateTime
+
+object Analyzer {
+    private const val MATCH_KM = 0.25
+
+    /** Rayon de présélection à vol d'oiseau, selon le détour accepté. */
+    fun searchRadiusKm(p: Params): Double = (p.maxDetourMin * 0.8).coerceIn(2.0, 12.0)
+
+    fun analyze(
+        route: Route,
+        feed: FuelFeed.Result,
+        osm: List<OsmStation>?,
+        p: Params,
+        origin: LatLon,
+        destination: LatLon,
+        osmError: String? = null,
+        orsKey: String? = null,
+    ): PlanResult {
+        val now = LocalDateTime.now()
+        val simple = Geo.decimate(route.points, 0.2)
+        val proj = Geo.Projector(simple)
+        val radius = searchRadiusKm(p)
+        val bb = Geo.bbox(simple, radius + 0.5)
+        fun inBox(lat: Double, lon: Double) =
+            lat >= bb[0] && lat <= bb[2] && lon >= bb[1] && lon <= bb[3]
+
+        // 1. Présélection à vol d'oiseau (large), avant le calcul du vrai détour
+        val official = ArrayList<Triple<Station, Double, Double>>()
+        for (st in feed.stations) {
+            if (!inBox(st.lat, st.lon)) continue
+            val (d, along) = proj.project(st.lat, st.lon)
+            if (d <= radius) official.add(Triple(st, d, along))
+        }
+        val osmNear = ArrayList<Triple<OsmStation, Double, Double>>()
+        for (o in osm.orEmpty()) {
+            if (!inBox(o.lat, o.lon)) continue
+            val (d, along) = proj.project(o.lat, o.lon)
+            if (d <= radius) osmNear.add(Triple(o, d, along))
+        }
+
+        // 2. Rapprochement officiel / OSM
+        data class Cand(val lat: Double, val lon: Double, val st: Station?, val o: OsmStation?, val crow: Double, val along: Double)
+        val usedOsm = HashSet<Int>()
+        val cands = ArrayList<Cand>()
+        for ((st, d, along) in official) {
+            var bestI = -1
+            var bestD = MATCH_KM
+            osmNear.forEachIndexed { i, t ->
+                val dd = Geo.haversineKm(st.lat, st.lon, t.first.lat, t.first.lon)
+                if (dd < bestD) {
+                    bestD = dd
+                    bestI = i
+                }
+            }
+            val o = if (bestI >= 0) {
+                usedOsm.add(bestI)
+                osmNear[bestI].first
+            } else null
+            cands.add(Cand(st.lat, st.lon, st, o, d, along))
+        }
+        osmNear.forEachIndexed { i, t ->
+            if (i !in usedOsm) cands.add(Cand(t.first.lat, t.first.lon, null, t.first, t.second, t.third))
+        }
+
+        // 3. Vrai allongement du trajet (temps et distance) par le service d'itinéraire
+        val extras = Detours.compute(proj, cands.map { LatLon(it.lat, it.lon) to it.along }, orsKey)
+        var estimatedCount = 0
+        val list = ArrayList<RouteStation>()
+        cands.forEachIndexed { i, c ->
+            val ex = extras.getOrNull(i)
+            val extraKm: Double
+            val extraMin: Double
+            if (ex != null) {
+                extraKm = ex.km; extraMin = ex.min
+            } else {
+                // Estimation prudente : aller-retour, routes sinueuses, ~40 km/h
+                estimatedCount++
+                extraKm = c.crow * 2 * 1.4
+                extraMin = extraKm / 40.0 * 60.0 + 1.0
+            }
+            if (extraMin <= p.maxDetourMin) {
+                list.add(
+                    RouteStation(
+                        c.lat, c.lon, c.st, c.o, c.along, c.crow, extraKm, extraMin, ex == null,
+                        Reliability.score(c.st, c.o, now),
+                    )
+                )
+            }
+        }
+        list.sortBy { it.kmAlong }
+
+        val (stops, planWarnings) = Planner.plan(
+            list, proj.totalKm, p.startRangeKm, p.fullRangeKm, p.marginKm,
+        )
+
+        val warnings = ArrayList<String>()
+        if (feed.stale) warnings += "Impossible de télécharger les derniers prix : affichage de la dernière version enregistrée."
+        if (osm == null) warnings += "OpenStreetMap (serveurs Overpass) ne répond pas : stations non vérifiées par une 2ᵉ source. Le calcul reste valable." +
+            (osmError?.let { "\nDétail : $it" } ?: "")
+        if (estimatedCount > 0) warnings += "Détour estimé (et non calculé) pour $estimatedCount station(s) : le service d'itinéraire n'a pas répondu."
+        if (list.none { it.official != null }) {
+            warnings += "Aucune station GPL à moins de ${p.maxDetourMin.toInt()} min de détour. Augmentez le détour max. accepté."
+        }
+        warnings += planWarnings
+
+        return PlanResult(
+            route = route,
+            totalKm = proj.totalKm,
+            displayPoints = Geo.decimate(route.points, 0.1),
+            origin = origin,
+            destination = destination,
+            stations = list,
+            stops = stops,
+            warnings = warnings,
+            feedDownloadedAt = feed.downloadedAt,
+        )
+    }
+}

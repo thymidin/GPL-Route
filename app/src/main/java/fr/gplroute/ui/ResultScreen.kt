@@ -1,0 +1,391 @@
+package fr.gplroute.ui
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetScaffold
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import fr.gplroute.R
+import fr.gplroute.domain.Reliability
+import fr.gplroute.model.Params
+import fr.gplroute.model.PlanResult
+import fr.gplroute.model.PlannedStop
+import fr.gplroute.model.RouteStation
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private enum class Tri(val texte: String) { TRAJET("Trajet"), PRIX("Prix"), DETOUR("Détour") }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ResultScreen(r: PlanResult, p: Params, depart: String, arrivee: String, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    val liste = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var selection by rememberSaveable { mutableStateOf<String?>(null) }
+    var tri by rememberSaveable { mutableStateOf(Tri.TRAJET) }
+
+    val arrets = remember(r) { r.stops.map { it.station.cle } }
+    val autres = remember(r, tri) {
+        val l = r.stations.filter { it.cle !in arrets }.distinctBy { it.cle }
+        when (tri) {
+            Tri.TRAJET -> l.sortedBy { it.kmAlong }
+            Tri.PRIX -> l.sortedBy { it.official?.gplPrice ?: Double.MAX_VALUE }
+            Tri.DETOUR -> l.sortedBy { it.extraMin }
+        }
+    }
+    val moinsChere = remember(r) {
+        r.stations.filter { it.official?.gplPrice != null && it.official.gplRupture.not() }
+            .minByOrNull { it.official?.gplPrice ?: Double.MAX_VALUE }?.cle
+    }
+
+    // Positions dans la liste : bilan, avis, départ, arrêts, arrivée, titre, autres stations.
+    val premierArret = 1 + r.warnings.size + 1
+    val premiereAutre = premierArret + r.stops.size + 2
+    fun montrer(rs: RouteStation) {
+        selection = rs.cle
+        val i = arrets.indexOf(rs.cle)
+        val cible = if (i >= 0) premierArret + i else premiereAutre + autres.indexOfFirst { it.cle == rs.cle }
+        scope.launch { liste.animateScrollToItem(cible.coerceAtLeast(0)) }
+    }
+
+    Column(Modifier.fillMaxSize().background(C.panneau)) {
+        PanneauTrajet(r, arrivee, onBack)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val feuille = maxHeight * 0.62f
+            BottomSheetScaffold(
+                sheetPeekHeight = feuille,
+                sheetContainerColor = C.surface,
+                sheetContentColor = C.encre,
+                sheetShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+                sheetShadowElevation = 10.dp,
+                sheetDragHandle = {
+                    Box(Modifier.padding(vertical = 9.dp).size(38.dp, 4.dp).clip(CircleShape).background(C.trait))
+                },
+                containerColor = C.fond,
+                sheetContent = {
+                    LazyColumn(
+                        state = liste,
+                        contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        item { Bilan(r, p) }
+                        items(r.warnings) { Avis(it, C.orange, Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) }
+
+                        item {
+                            Etape(haut = false, bas = true, repere = { Borne() }) {
+                                Text(communeDe(depart), style = Type.nom, color = C.encre)
+                                Text("Départ avec ${p.startRangeKm.roundToInt()} km de GPL", style = Type.petit, color = C.discret)
+                            }
+                        }
+                        itemsIndexed(r.stops) { i, s ->
+                            Etape(haut = true, bas = true, repere = { Pastille(i + 1) }) { Arret(s, i, s.station.cle == moinsChere) }
+                        }
+                        item {
+                            Etape(haut = true, bas = false, repere = { Borne() }) {
+                                Text(communeDe(arrivee), style = Type.nom, color = C.encre)
+                                Text("Arrivée à ${r.totalKm.roundToInt()} km", style = Type.petit, color = C.discret)
+                                Spacer(Modifier.height(12.dp))
+                                BoutonSecondaire("Trajet complet dans Google Maps", Modifier.fillMaxWidth(), R.drawable.ic_place) {
+                                    Links.googleMapsTrip(ctx, r)
+                                }
+                            }
+                        }
+
+                        item {
+                            Column(
+                                Modifier.padding(start = 20.dp, end = 20.dp, top = 30.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    when (autres.size) {
+                                        0 -> "Aucune autre station sur ce trajet"
+                                        1 -> "1 autre station sur ce trajet"
+                                        else -> "${autres.size} autres stations sur ce trajet"
+                                    },
+                                    style = Type.titre, color = C.encre,
+                                )
+                                if (autres.size > 1) Choix(Tri.entries.map { it to it.texte }, tri) { tri = it }
+                            }
+                        }
+                        items(autres, key = { it.cle }) { rs ->
+                            LigneStation(rs, ouverte = rs.cle == selection, moinsChere = rs.cle == moinsChere) {
+                                selection = if (selection == rs.cle) null else rs.cle
+                            }
+                        }
+                        item {
+                            Text(
+                                "Prix officiels téléchargés ${ilYa(r.feedDownloadedAt)}. Itinéraire : ${r.route.provider}.",
+                                style = Type.petit, color = C.discret, modifier = Modifier.padding(20.dp),
+                            )
+                        }
+                    }
+                },
+            ) {
+                Box(Modifier.fillMaxWidth().height(maxHeight - feuille + 18.dp)) {
+                    RouteMap(r, selection, ::montrer, Modifier.fillMaxSize())
+                    Text(
+                        "© IGN, © OpenStreetMap",
+                        style = Type.petit.copy(fontSize = Type.petit.fontSize * 0.8f), color = C.discret,
+                        modifier = Modifier.align(Alignment.TopEnd).background(C.surface.copy(alpha = 0.75f)).padding(horizontal = 6.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** En-tête façon panneau d'autoroute : lieux à gauche, kilomètres à droite. */
+@Composable
+private fun PanneauTrajet(r: PlanResult, arrivee: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(C.panneau).statusBarsPadding().padding(start = 4.dp, end = 14.dp, top = 8.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        GlyphButton(R.drawable.ic_back, "Nouveau trajet", Color.White, onClick = onBack)
+        Column(
+            Modifier.weight(1f).border(2.dp, Color.White, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            r.stops.take(2).forEachIndexed { i, s ->
+                LignePanneau(s.station.lieu, s.station.kmAlong.roundToInt()) { Pastille(i + 1, 22.dp) }
+            }
+            if (r.stops.size > 2) {
+                Text("puis ${r.stops.size - 2} autre${if (r.stops.size > 3) "s" else ""} arrêt${if (r.stops.size > 3) "s" else ""}", style = Type.petit, color = Color.White.copy(alpha = 0.85f))
+            }
+            LignePanneau(communeDe(arrivee), r.totalKm.roundToInt())
+        }
+    }
+}
+
+@Composable
+private fun LignePanneau(lieu: String, km: Int, repere: (@Composable () -> Unit)? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (repere != null) {
+            repere()
+            Spacer(Modifier.width(9.dp))
+        }
+        Text(lieu, style = Type.panneau, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        Text("$km", style = Type.panneau, color = Color.White)
+    }
+}
+
+/** La réponse d'abord : combien de pleins, et ce qu'il restera. */
+@Composable
+private fun Bilan(r: PlanResult, p: Params) {
+    val profil = remember(r, p) { profilAutonomie(r, p) }
+    val reste = profil.last().autonomie.roundToInt()
+    val panne = profil.firstOrNull { it.autonomie <= 0.0 }
+    Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 14.dp)) {
+        Text(
+            when {
+                panne != null && r.stops.isEmpty() -> "Pas de plein possible sur ce trajet"
+                r.stops.isEmpty() -> "Pas besoin de faire le plein"
+                r.stops.size == 1 -> "Un plein à faire, à ${r.stops[0].station.lieu}"
+                else -> "${r.stops.size} pleins à faire"
+            },
+            style = Type.titre, color = C.encre,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            if (panne != null) "${duree(r.route.durationMin)} de route. Passage à l'essence vers le km ${panne.km.roundToInt()}."
+            else {
+                val detours = r.stops.sumOf { it.station.extraMin }.roundToInt()
+                duree(r.route.durationMin) + " de route" + (if (detours > 0) ", $detours min de détour" else "") +
+                    ". Il restera environ $reste\u00A0km de GPL à l'arrivée."
+            },
+            style = Type.corps, color = C.discret,
+        )
+        Spacer(Modifier.height(8.dp))
+        GrapheAutonomie(r, p)
+    }
+}
+
+/** Une étape de la feuille de route, accrochée au trait de la route. */
+@Composable
+private fun Etape(haut: Boolean, bas: Boolean, repere: @Composable () -> Unit, contenu: @Composable () -> Unit) {
+    val route = C.bleu
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp).drawBehind {
+            val x = 13.dp.toPx()
+            val y = 25.dp.toPx()
+            if (haut) drawLine(route, Offset(x, 0f), Offset(x, y), 4.dp.toPx())
+            if (bas) drawLine(route, Offset(x, y), Offset(x, size.height), 4.dp.toPx())
+        }.padding(vertical = 12.dp),
+    ) {
+        Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { repere() }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f).padding(top = 1.dp)) { contenu() }
+    }
+}
+
+@Composable
+private fun Borne() {
+    Box(Modifier.size(20.dp).clip(CircleShape).background(C.bleu), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(9.dp).clip(CircleShape).background(C.surface))
+    }
+}
+
+@Composable
+private fun Arret(s: PlannedStop, index: Int, moinsChere: Boolean) {
+    val ctx = LocalContext.current
+    val rs = s.station
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Entete(rs, moinsChere)
+        Text(
+            "Vous arriverez avec environ ${s.rangeLeftOnArrivalKm.roundToInt()}\u00A0km de GPL.",
+            style = Type.corps, color = C.encre,
+        )
+        Details(rs)
+        s.backup?.let {
+            Text(
+                "En secours, plus tôt sur la route : ${it.nom}${if (it.commune.isNotEmpty()) " à ${it.commune}" else ""}, km ${it.kmAlong.roundToInt()}.",
+                style = Type.petit, color = C.discret,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        BoutonPrincipal(
+            if (index == 0) "Y aller avec Waze" else "Waze vers l'arrêt ${index + 1}",
+            Modifier.fillMaxWidth(), R.drawable.ic_navigate,
+        ) { Links.waze(ctx, rs.lat, rs.lon) }
+        Spacer(Modifier.height(4.dp))
+        Contacts(rs)
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** Nom, commune, kilomètre et prix. */
+@Composable
+private fun Entete(rs: RouteStation, moinsChere: Boolean) {
+    Row(verticalAlignment = Alignment.Top) {
+        Column(Modifier.weight(1f)) {
+            Text(rs.nom, style = Type.nom, color = C.encre, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                (if (rs.commune.isNotEmpty()) "${rs.commune}, " else "") + "km ${rs.kmAlong.roundToInt()}, ${rs.detour}",
+                style = Type.petit, color = C.discret,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(horizontalAlignment = Alignment.End) {
+            val rupture = rs.official?.gplRupture == true
+            Text(
+                if (rupture) "Rupture" else rs.prix ?: "Prix inconnu",
+                style = if (rs.prix != null && !rupture) Type.prix else Type.petit,
+                color = if (rupture) C.rouge else if (rs.prix != null) C.encre else C.discret,
+            )
+            if (moinsChere) Text("le moins cher", style = Type.petit, color = C.vert)
+        }
+    }
+}
+
+@Composable
+private fun Details(rs: RouteStation) {
+    val st = rs.official
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Fiabilite(rs)
+        Text(horairesDuJour(rs), style = Type.petit, color = C.encre)
+        if (st != null) {
+            Text(
+                "${nomPropre(st.adresse)}, ${st.cp} ${rs.commune}" + if (st.autoroute) ", sur l'autoroute" else "",
+                style = Type.petit, color = C.discret,
+            )
+        }
+    }
+}
+
+/** Pourquoi on peut, ou non, compter sur cette station. */
+@Composable
+private fun Fiabilite(rs: RouteStation) {
+    val st = rs.official
+    val (couleur, texte) = when {
+        st == null -> C.discret to "Aucun prix déclaré à l'État : à vérifier avant d'y aller"
+        st.gplRupture -> C.rouge to "Plus de GPL en ce moment, selon la station"
+        else -> {
+            val maj = st.gplUpdated?.let { "prix mis à jour ${ilYa(it)}" } ?: "date du prix inconnue"
+            when {
+                rs.score >= Reliability.RELIABLE -> C.vert to "Fiable, $maj"
+                rs.score >= Reliability.ACCEPTABLE -> C.orange to "Assez fiable, $maj"
+                else -> C.rouge to "Peu fiable, $maj"
+            }
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(9.dp).clip(CircleShape).background(couleur))
+        Spacer(Modifier.width(7.dp))
+        Text(texte, style = Type.petit, color = couleur)
+    }
+}
+
+@Composable
+private fun Contacts(rs: RouteStation) {
+    val ctx = LocalContext.current
+    val tel = rs.phone
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (tel != null) BoutonSecondaire("Appeler", Modifier.weight(1f), R.drawable.ic_phone) { Links.dial(ctx, tel) }
+        BoutonSecondaire("Voir la fiche", Modifier.weight(1f), R.drawable.ic_place) { Links.placeCard(ctx, rs.lat, rs.lon, rs.nom) }
+    }
+}
+
+@Composable
+private fun LigneStation(rs: RouteStation, ouverte: Boolean, moinsChere: Boolean, onClick: () -> Unit) {
+    val ctx = LocalContext.current
+    Column(
+        Modifier.fillMaxWidth().background(if (ouverte) C.fond else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .animateContentSize().padding(horizontal = 20.dp, vertical = 13.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Entete(rs, moinsChere)
+        if (ouverte) {
+            Details(rs)
+            Spacer(Modifier.height(3.dp))
+            BoutonPrincipal("Y aller avec Waze", Modifier.fillMaxWidth(), R.drawable.ic_navigate) { Links.waze(ctx, rs.lat, rs.lon) }
+            Contacts(rs)
+        }
+    }
+    HorizontalDivider(color = C.trait, modifier = Modifier.padding(horizontal = 20.dp))
+}

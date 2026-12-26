@@ -1,0 +1,47 @@
+# GPL Route
+
+Application Android qui trouve où faire le plein de GPL sur un trajet en France, puis lance Waze vers la station.
+
+**Version 0.1 bêta.** Les données peuvent être fausses : appelez la station avant un arrêt indispensable.
+
+![Aperçu des écrans](docs/apercu.png)
+
+_Maquette : carte schématique, stations et prix d'exemple._
+
+## Installer
+
+1. Sur le téléphone (Android 8 ou plus récent), ouvrez la page **Releases** et téléchargez le fichier `.apk`.
+2. Ouvrez-le et autorisez l'installation depuis cette source.
+
+Les APK de la bêta sont signés avec une clé temporaire : si une mise à jour est refusée, désinstallez l'ancienne version.
+
+## Fonctions
+
+- Suggestions d'adresses pendant la saisie, ou départ de votre position.
+- GPL restant estimé de deux façons, au choix : niveau de la jauge, ou km roulés depuis le dernier plein avec votre consommation.
+- Arrêts conseillés selon l'autonomie et la réserve à garder, avec une station de secours.
+- Détour réel de chaque station, en minutes et en kilomètres.
+- Fiabilité de chaque station, d'après la date du dernier prix déclaré et OpenStreetMap.
+- Ouverture dans Waze (une station à la fois) ou dans Google Maps (3 arrêts au plus). Mode nuit.
+
+**Jauge GPL :** elle est rarement précise. Elle ne baisse pas régulièrement et peut indiquer vide alors qu'il reste du GPL. Pour un long trajet, préférez le calcul depuis le dernier plein.
+
+## Compiler
+
+Avec Android Studio : **File > Open** sur le dossier, puis **Run**. En ligne de commande, avec un JDK 17 à 21 :
+
+```
+./gradlew assembleRelease
+```
+
+L'APK se trouve dans `app/build/outputs/apk/release/`. GitHub compile aussi chaque envoi sur `main` et publie une version quand `versionName` change.
+
+## Sources
+
+- Prix, ruptures et horaires : [prix-carburants.gouv.fr](https://www.prix-carburants.gouv.fr), Licence Ouverte.
+- Stations : © contributeurs [OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL, via Overpass.
+- Adresses et fond de carte : © IGN, Géoplateforme.
+- Itinéraires : OSRM, ou OpenRouteService avec une clé facultative.
+- Police Barlow, licence OFL (`app/src/main/assets/OFL-Barlow.txt`).
+
+L'application n'est liée à aucun de ces services.
