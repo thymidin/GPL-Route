@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.gplroute.R
+import fr.gplroute.domain.Etat
 import fr.gplroute.domain.Reliability
 import fr.gplroute.model.Params
 import fr.gplroute.model.PlanResult
@@ -63,7 +64,7 @@ private enum class Tri(val texte: String) { TRAJET("Trajet"), PRIX("Prix"), DETO
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit, onBack: () -> Unit) {
+fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit, onDemarrer: (String?) -> Unit, onBack: () -> Unit) {
     val depart = ui.departLabel
     val arrivee = ui.arriveeLabel
     val appli = LocalAppliNav.current
@@ -138,14 +139,14 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
                                             style = Type.petit, color = C.discret,
                                         )
                                         Spacer(Modifier.height(10.dp))
-                                        BoutonSecondaire("${appli.nom} vers ${etape.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate) {
-                                            Links.naviguer(ctx, appli, etape.point.lat, etape.point.lon)
+                                        BoutonSecondaire("Y aller avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate) {
+                                            onDemarrer("passage")
                                         }
                                     }
                                 }
                             }
                             r.stops.getOrNull(i)?.let { s ->
-                                item { EtapeRoute(haut = true, bas = true, repere = { Pastille(i + 1) }) { Arret(s, i, s.station.cle == moinsChere) } }
+                                item { EtapeRoute(haut = true, bas = true, repere = { Pastille(i + 1) }) { Arret(s, i, s.station.cle == moinsChere) { onDemarrer(s.station.cle) } } }
                             }
                         }
                         item {
@@ -155,7 +156,7 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
                                 Spacer(Modifier.height(12.dp))
                                 if (r.stops.isEmpty()) {
                                     BoutonPrincipal("Y aller avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate) {
-                                        Links.naviguer(ctx, appli, r.destination.lat, r.destination.lon)
+                                        onDemarrer(null)
                                     }
                                     Spacer(Modifier.height(8.dp))
                                 }
@@ -182,7 +183,7 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
                             }
                         }
                         items(autres, key = { it.cle }) { rs ->
-                            LigneStation(rs, ouverte = rs.cle == selection, moinsChere = rs.cle == moinsChere) {
+                            LigneStation(rs, ouverte = rs.cle == selection, moinsChere = rs.cle == moinsChere, onAller = { onDemarrer(rs.cle) }) {
                                 selection = if (selection == rs.cle) null else rs.cle
                             }
                         }
@@ -335,12 +336,11 @@ private fun Borne() {
 }
 
 @Composable
-private fun Arret(s: PlannedStop, index: Int, moinsChere: Boolean) {
-    val ctx = LocalContext.current
+private fun Arret(s: PlannedStop, index: Int, moinsChere: Boolean, onAller: () -> Unit) {
     val appli = LocalAppliNav.current
     val rs = s.station
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Entete(rs, moinsChere)
+        Entete(rs, moinsChere, detaillee = true)
         Text(
             "Vous arriverez avec environ ${s.rangeLeftOnArrivalKm.roundToInt()}\u00A0km de GPL.",
             style = Type.corps, color = C.encre,
@@ -355,8 +355,8 @@ private fun Arret(s: PlannedStop, index: Int, moinsChere: Boolean) {
         Spacer(Modifier.height(6.dp))
         BoutonPrincipal(
             if (index == 0) "Y aller avec ${appli.nom}" else "${appli.nom} vers l'arrêt ${index + 1}",
-            Modifier.fillMaxWidth(), R.drawable.ic_navigate,
-        ) { Links.naviguer(ctx, appli, rs.lat, rs.lon) }
+            Modifier.fillMaxWidth(), R.drawable.ic_navigate, onAller,
+        )
         Spacer(Modifier.height(4.dp))
         Contacts(rs)
         Spacer(Modifier.height(8.dp))
@@ -365,7 +365,7 @@ private fun Arret(s: PlannedStop, index: Int, moinsChere: Boolean) {
 
 /** Nom, commune, kilomètre et prix. */
 @Composable
-private fun Entete(rs: RouteStation, moinsChere: Boolean) {
+private fun Entete(rs: RouteStation, moinsChere: Boolean, detaillee: Boolean) {
     Row(verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
             Text(rs.nom, style = Type.nom, color = C.encre, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -373,6 +373,12 @@ private fun Entete(rs: RouteStation, moinsChere: Boolean) {
                 (if (rs.commune.isNotEmpty()) "${rs.commune}, " else "") + "km ${rs.kmAlong.roundToInt()}, ${rs.detour}",
                 style = Type.petit, color = C.discret,
             )
+            if (!detaillee) when (rs.auPassage?.etat) {
+                Etat.OUVERTE -> Text("Ouverte à votre passage", style = Type.petit, color = C.vert)
+                Etat.AUTOMATE -> Text("Guichet fermé à votre passage", style = Type.petit, color = C.orange)
+                Etat.FERMEE -> Text("Fermée à votre passage", style = Type.petit, color = C.rouge)
+                else -> Text("Horaires inconnus", style = Type.petit, color = C.discret)
+            }
         }
         Spacer(Modifier.width(12.dp))
         Column(horizontalAlignment = Alignment.End) {
@@ -392,7 +398,13 @@ private fun Details(rs: RouteStation) {
     val st = rs.official
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Fiabilite(rs)
-        Text(horairesDuJour(rs), style = Type.petit, color = C.encre)
+        horairesAuPassage(rs)?.let {
+            Text(it, style = Type.petit, color = when (rs.auPassage?.etat) {
+                Etat.FERMEE -> C.rouge
+                Etat.OUVERTE -> C.encre
+                else -> C.orange
+            })
+        }
         if (st != null) {
             Text(
                 "${nomPropre(st.adresse)}, ${st.cp} ${rs.commune}" + if (st.autoroute) ", sur l'autoroute" else "",
@@ -436,8 +448,7 @@ private fun Contacts(rs: RouteStation) {
 }
 
 @Composable
-private fun LigneStation(rs: RouteStation, ouverte: Boolean, moinsChere: Boolean, onClick: () -> Unit) {
-    val ctx = LocalContext.current
+private fun LigneStation(rs: RouteStation, ouverte: Boolean, moinsChere: Boolean, onAller: () -> Unit, onClick: () -> Unit) {
     val appli = LocalAppliNav.current
     Column(
         Modifier.fillMaxWidth().background(if (ouverte) C.fond else Color.Transparent)
@@ -445,11 +456,11 @@ private fun LigneStation(rs: RouteStation, ouverte: Boolean, moinsChere: Boolean
             .animateContentSize().padding(horizontal = 20.dp, vertical = 13.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Entete(rs, moinsChere)
+        Entete(rs, moinsChere, detaillee = ouverte)
         if (ouverte) {
             Details(rs)
             Spacer(Modifier.height(3.dp))
-            BoutonPrincipal("Y aller avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate) { Links.naviguer(ctx, appli, rs.lat, rs.lon) }
+            BoutonPrincipal("Y aller avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate, onAller)
             Contacts(rs)
         }
     }

@@ -1,5 +1,6 @@
 package fr.gplroute.model
 
+import fr.gplroute.domain.Ouverture
 import java.time.LocalDateTime
 
 data class LatLon(val lat: Double, val lon: Double)
@@ -63,6 +64,9 @@ data class RouteStation(
     /** true si l'allongement n'a pas pu être calculé et a été estimé */
     val estimated: Boolean,
     val score: Int,
+    /** Heure de passage estimée, et état de la station à ce moment-là */
+    val passage: LocalDateTime? = null,
+    val auPassage: Ouverture? = null,
 ) {
     val title: String
         get() = osm?.brand?.takeIf { it.isNotBlank() }
@@ -104,4 +108,10 @@ data class Params(
     val maxDetourMin: Double,
     /** Afficher aussi les stations connues d'OpenStreetMap seulement, sans prix officiel */
     val sansPrix: Boolean = false,
+    val filtre: FiltreHoraire = FiltreHoraire.TOUTES,
+    /** Heure de départ : maintenant, ou l'heure choisie */
+    val depart: LocalDateTime = LocalDateTime.now(),
 )
+
+/** Quelles stations proposer selon leurs horaires. */
+enum class FiltreHoraire { TOUTES, MAINTENANT, HEURE }

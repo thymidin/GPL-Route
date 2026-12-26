@@ -1,8 +1,9 @@
 package fr.gplroute.ui
 
+import fr.gplroute.domain.Etat
+import fr.gplroute.domain.Horaires
 import fr.gplroute.model.RouteStation
 import java.time.Duration
-import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -63,13 +64,12 @@ fun duree(minutes: Double): String {
     return if (m < 60) "$m min" else String.format(Locale.FRANCE, "%d h %02d", m / 60, m % 60)
 }
 
-fun horairesDuJour(rs: RouteStation): String {
-    val st = rs.official ?: return rs.osm?.openingHours?.let { "Horaires : $it" } ?: "Horaires inconnus"
-    if (st.automate24) return "Ouverte 24h/24, paiement par carte"
-    val jour = st.hours[LocalDate.now().dayOfWeek.value] ?: return "Horaires non communiqués"
-    if (jour.closed) return "Fermée aujourd'hui"
-    if (jour.ranges.isEmpty()) return "Horaires du jour non communiqués"
-    return "Ouverte aujourd'hui de " + jour.ranges.joinToString(" et de ") { "${it.first} à ${it.second}" }
+/** État au moment du passage : « À votre passage vers 15h20 : ouverte jusqu'à 20h ». */
+fun horairesAuPassage(rs: RouteStation): String? {
+    val o = rs.auPassage ?: return null
+    val t = rs.passage ?: return null
+    if (o.etat == Etat.INCONNU) return "Horaires inconnus : appelez avant d'y aller"
+    return "À votre passage ${Horaires.quand(t, LocalDateTime.now()).replace("à ", "vers ")} : ${o.texte.replaceFirstChar { it.lowercase() }}"
 }
 
 fun ilYa(t: LocalDateTime): String {

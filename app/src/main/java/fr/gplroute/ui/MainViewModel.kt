@@ -19,7 +19,13 @@ import fr.gplroute.model.LatLon
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import fr.gplroute.model.Params
+import fr.gplroute.domain.Etat
 import fr.gplroute.model.Etape
+import fr.gplroute.model.FiltreHoraire
+import fr.gplroute.model.Guidage
+import fr.gplroute.model.PointGuidage
+import fr.gplroute.model.RouteStation
+import fr.gplroute.model.TypeEtape
 import fr.gplroute.model.OsmStation
 import fr.gplroute.model.PlanResult
 import fr.gplroute.model.Route
@@ -31,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.time.LocalDateTime
 
 const val MY_POSITION = "Ma position"
 
@@ -58,6 +65,9 @@ data class FormState(
     val etapePoint: LatLon? = null,
     val eviterAutoroutes: Boolean = false,
     val sansPrix: Boolean = false,
+    val filtre: FiltreHoraire = FiltreHoraire.TOUTES,
+    /** Heure choisie pour le filtre « À une heure » */
+    val heure: LocalDateTime? = null,
     val appli: AppliNav = AppliNav.WAZE,
     val apparence: Apparence = Apparence.AUTO,
 ) {
@@ -87,7 +97,7 @@ enum class AppliNav(val nom: String) { WAZE("Waze"), MAPS("Google Maps") }
 
 enum class Apparence(val nom: String) { AUTO("Automatique"), JOUR("Jour"), NUIT("Nuit") }
 
-enum class Ecran { ACCUEIL, REGLAGES, A_PROPOS }
+enum class Ecran { ACCUEIL, REGLAGES, A_PROPOS, EN_ROUTE }
 
 fun String.nombre(): Double? = trim().replace(',', '.').toDoubleOrNull()
 
@@ -119,7 +129,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var ui by mutableStateOf(UiState())
         private set
-    var ecran by mutableStateOf(Ecran.ACCUEIL)
+    /** Trajet en cours, gardé même si Android ferme l'appli. Oublié après un jour. */
+    var guidage by mutableStateOf(
+        Guidage.de(prefs.getString("guidage", null))?.takeIf { System.currentTimeMillis() - it.debut < 24 * 3600_000L }
+    )
+        private set
+    var ecran by mutableStateOf(if (guidage != null) Ecran.EN_ROUTE else Ecran.ACCUEIL)
+    var notifDemandee: Boolean
+        get() = prefs.getString("notif", null) != null
+        set(_) { prefs.edit().putString("notif", "1").apply() }
 
     fun updateForm(f: FormState) {
         form = f
@@ -135,6 +153,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             .putString("etape", f.etape)
             .putString("etapePt", f.etapePoint?.let { "${it.lat},${it.lon}" })
             .putString("sansAutoroute", "${f.eviterAutoroutes}").putString("sansPrix", "${f.sansPrix}")
+            .putString("filtre", f.filtre.name).putString("heure", f.heure?.toString())
             .putString("appli", f.appli.name).putString("apparence", f.apparence.name)
             .apply()
     }
@@ -161,6 +180,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             etapePoint = parsePoint(prefs.getString("etapePt", null)),
             eviterAutoroutes = prefs.getString("sansAutoroute", null) == "true",
             sansPrix = prefs.getString("sansPrix", null) == "true",
+            filtre = FiltreHoraire.entries.firstOrNull { it.name == prefs.getString("filtre", null) } ?: d.filtre,
+            heure = prefs.getString("heure", null)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() },
             appli = AppliNav.entries.firstOrNull { it.name == prefs.getString("appli", null) } ?: d.appli,
             apparence = Apparence.entries.firstOrNull { it.name == prefs.getString("apparence", null) } ?: d.apparence,
         )
@@ -276,6 +297,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun compute() {
         if (ui.busy) return
+        val h = form.heure
+        if (form.filtre == FiltreHoraire.HEURE && (h == null || h.isBefore(LocalDateTime.now().minusMinutes(5)))) {
+            ui = UiState(error = "L'heure choisie est passée : choisissez-en une autre dans « Stations à proposer ».")
+            return
+        }
         departSuggestions = emptyList()
         arriveeSuggestions = emptyList()
         etapeSuggestions = emptyList()
@@ -292,7 +318,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             ui = UiState(error = "Indiquez un départ et une arrivée.")
             return
         }
-        val params = Params(full, start.coerceAtMost(full), margin, detour, f.sansPrix)
+        val params = Params(
+            full, start.coerceAtMost(full), margin, detour, f.sansPrix, f.filtre,
+            depart = if (f.filtre == FiltreHoraire.HEURE) f.heure ?: LocalDateTime.now() else LocalDateTime.now(),
+        )
         val ctx = getApplication<Application>()
 
         viewModelScope.launch {
@@ -391,5 +420,89 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (ui.result != null) ui = ui.copy(enCours = null, avis = "Ce trajet n'a pas pu être analysé.\n" + (e.message ?: ""))
             }
         }
+    }
+
+    // ---------- Trajet en cours
+
+    private fun garder(ctx: Context, g: Guidage?) {
+        guidage = g
+        prefs.edit().putString("guidage", g?.json()).apply()
+        if (g != null) Notif.afficher(ctx, g) else Notif.retirer(ctx)
+    }
+
+    private fun point(rs: RouteStation) = PointGuidage(
+        TypeEtape.STATION, rs.cle, rs.nom, rs.lieu, rs.lat, rs.lon, rs.kmAlong, rs.extraKm, rs.prix, rs.phone,
+        horairesAuPassage(rs), rs.auPassage?.etat == Etat.FERMEE,
+    )
+
+    /** Démarre par la station [cle], par la ville de passage, ou par la première étape si [cle] est null. */
+    fun demarrer(ctx: Context, cle: String?) {
+        val r = ui.result ?: return
+        val p = ui.params ?: return
+        val choisie = r.stations.firstOrNull { it.cle == cle }
+        val prevues = r.stops.map { it.station }
+        // Une station choisie hors des arrêts conseillés remplace ceux qui la précèdent.
+        val arrets = if (choisie == null || prevues.any { it.cle == cle }) prevues
+        else listOf(choisie) + prevues.filter { it.kmAlong > choisie.kmAlong + 1 }
+        val passage = r.route.etape?.let {
+            PointGuidage(TypeEtape.PASSAGE, "passage", it.nom, it.nom, it.point.lat, it.point.lon, r.kmEtape)
+        }
+        val arrivee = communeDe(ui.arriveeLabel)
+        val etapes = (arrets.map { point(it) } + listOfNotNull(passage)).sortedBy { it.km } +
+            PointGuidage(TypeEtape.ARRIVEE, "arrivee", arrivee, arrivee, r.destination.lat, r.destination.lon, r.totalKm)
+        val debut = etapes.indexOfFirst { it.cle == cle }.coerceAtLeast(0)
+        // Partir d'une étape plus lointaine suppose que les pleins précédents sont faits.
+        var g = Guidage(
+            etapes, 0, r.stations.filter { it.official != null && !it.official.gplRupture }.map { point(it) },
+            r.totalKm, p.fullRangeKm, p.startRangeKm, 0.0, System.currentTimeMillis(),
+        )
+        repeat(debut) { g = g.avancer() }
+        ecran = Ecran.EN_ROUTE
+        partir(ctx, g)
+    }
+
+    private fun partir(ctx: Context, g: Guidage) {
+        garder(ctx, g)
+        Links.naviguer(ctx, form.appli, g.actuelle.lat, g.actuelle.lon)
+    }
+
+    /** Étape terminée : enregistre le plein et lance la navigation vers la suivante. */
+    fun etapeSuivante(ctx: Context) {
+        val g = guidage ?: return
+        if (g.derniere) return
+        if (g.actuelle.type == TypeEtape.STATION) updateForm(form.copy(niveau = 1f, kmDepuisPlein = "0"))
+        partir(ctx, g.avancer())
+    }
+
+    fun remplacer(ctx: Context, p: PointGuidage) {
+        guidage?.let { partir(ctx, it.remplacer(p)) }
+    }
+
+    fun ignorer(ctx: Context) {
+        val g = guidage ?: return
+        if (!g.derniere) partir(ctx, g.ignorer())
+    }
+
+    /** Fin du trajet. À l'arrivée, le GPL restant est reporté pour le prochain. */
+    fun terminer(ctx: Context, arrive: Boolean) {
+        val g = guidage
+        if (arrive && g != null) {
+            val reste = g.resteA(g.actuelle).coerceIn(0.0, g.pleinKm)
+            updateForm(
+                form.copy(
+                    niveau = (reste / g.pleinKm).toFloat().coerceIn(0f, 1f),
+                    kmDepuisPlein = "${(g.pleinKm - reste).toInt()}",
+                )
+            )
+        }
+        garder(ctx, null)
+        ecran = Ecran.ACCUEIL
+    }
+
+    /** Bouton de la notification. [index] évite d'avancer deux fois pour le même appui. */
+    fun depuisNotification(ctx: Context, action: String?, index: Int) {
+        val g = guidage ?: return
+        ecran = Ecran.EN_ROUTE
+        if (action == Notif.ACTION_SUIVANT && index == g.index) etapeSuivante(ctx)
     }
 }

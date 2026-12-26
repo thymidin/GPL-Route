@@ -9,10 +9,23 @@ import fr.gplroute.model.PlanResult
 import fr.gplroute.model.Route
 import fr.gplroute.model.RouteStation
 import fr.gplroute.model.Station
+import fr.gplroute.model.FiltreHoraire
 import java.time.LocalDateTime
 
 object Analyzer {
     private const val MATCH_KM = 0.25
+
+    /** Ordre de préférence pour conseiller un arrêt (0 = idéal). */
+    private fun rang(s: RouteStation, f: FiltreHoraire): Int {
+        val fiable = if (s.score >= Reliability.ACCEPTABLE) 0 else 1
+        if (f == FiltreHoraire.TOUTES) return fiable
+        val horaire = when (s.auPassage?.etat) {
+            Etat.OUVERTE -> 0
+            Etat.AUTOMATE, Etat.INCONNU, null -> 2
+            Etat.FERMEE -> 4
+        }
+        return horaire + fiable
+    }
 
     /** Rayon de présélection à vol d'oiseau, selon le détour accepté. */
     fun searchRadiusKm(p: Params): Double = (p.maxDetourMin * 0.8).coerceIn(2.0, 12.0)
@@ -80,6 +93,7 @@ object Analyzer {
             orsKey,
         )
         var estimatedCount = 0
+        var fermees = 0
         val list = ArrayList<RouteStation>()
         cands.forEachIndexed { i, c ->
             val ex = extras.getOrNull(i)
@@ -93,11 +107,17 @@ object Analyzer {
                 extraKm = c.crow * 2 * 1.4
                 extraMin = extraKm / 40.0 * 60.0 + 1.0
             }
-            if (extraMin <= p.maxDetourMin) {
+            // « Ouvertes maintenant » ou « à une heure » : on retire celles qui sont fermées à ce moment.
+            val masquee = p.filtre != FiltreHoraire.TOUTES && Horaires.a(c.st, c.o, p.depart).etat == Etat.FERMEE
+            if (masquee) fermees++
+            if (extraMin <= p.maxDetourMin && !masquee) {
+                val minutes = if (proj.totalKm > 0) route.durationMin * c.along / proj.totalKm else 0.0
+                val passage = p.depart.plusMinutes(minutes.toLong())
                 list.add(
                     RouteStation(
                         c.lat, c.lon, c.st, c.o, c.along, c.crow, extraKm, extraMin, ex == null,
                         Reliability.score(c.st, c.o, now),
+                        passage, Horaires.a(c.st, c.o, passage),
                     )
                 )
             }
@@ -106,6 +126,7 @@ object Analyzer {
 
         val (stops, planWarnings) = Planner.plan(
             list, proj.totalKm, p.startRangeKm, p.fullRangeKm, p.marginKm,
+            preferer = { rang(it, p.filtre) },
         )
 
         val warnings = ArrayList<String>()
@@ -114,7 +135,8 @@ object Analyzer {
             (osmError?.let { "\nDétail : $it" } ?: "")
         if (estimatedCount > 0) warnings += "Le détour de $estimatedCount station(s) n'a pas pu être calculé : le service d'itinéraire n'a pas répondu."
         if (list.none { it.official != null }) {
-            warnings += "Aucune station GPL à moins de ${p.maxDetourMin.toInt()} min de détour. Augmentez le détour max. accepté."
+            warnings += if (fermees > 0) "Toutes les stations GPL du trajet sont fermées à l'heure choisie. Affichez « Toutes » pour les voir."
+            else "Aucune station GPL à moins de ${p.maxDetourMin.toInt()} min de détour. Augmentez le détour max. accepté."
         }
         warnings += planWarnings
 

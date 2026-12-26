@@ -23,7 +23,9 @@ Si une mise à jour est refusée, désinstallez l'ancienne version : la v0.1 ét
 - Arrêts conseillés selon l'autonomie et la réserve à garder, avec une station de secours.
 - Détour réel de chaque station, en minutes et en kilomètres.
 - Fiabilité de chaque station, d'après la date du dernier prix déclaré et OpenStreetMap.
-- Ouverture dans Waze (une station à la fois) ou dans Google Maps (3 arrêts au plus). Mode nuit.
+- Guidage étape par étape avec Waze ou Google Maps, jusqu'à l'arrivée, avec une notification et une solution de rechange si une pompe est en panne.
+- Filtre par horaires : stations ouvertes maintenant, ou à une heure choisie. Ce sont les horaires du guichet, hors jours fériés.
+- Trajet complet dans Google Maps (3 arrêts au plus). Mode nuit.
 
 **Jauge GPL :** elle est rarement précise. Elle ne baisse pas régulièrement et peut indiquer vide alors qu'il reste du GPL. Pour un long trajet, préférez le calcul depuis le dernier plein.
 

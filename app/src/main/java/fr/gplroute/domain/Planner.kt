@@ -16,6 +16,8 @@ object Planner {
         startRangeKm: Double,
         fullRangeKm: Double,
         marginKm: Double,
+        /** Plus petit = préféré */
+        preferer: (RouteStation) -> Int = { if (it.score >= Reliability.ACCEPTABLE) 0 else 1 },
     ): Pair<List<PlannedStop>, List<String>> {
         val warnings = ArrayList<String>()
         val stops = ArrayList<PlannedStop>()
@@ -40,7 +42,7 @@ object Planner {
             if (reachable.isEmpty()) {
                 // Rien avant la réserve : on prend la première station joignable en l'entamant.
                 val proche = usable.filter { it.kmAlong > apres && it.kmAlong + it.extraKm / 2 <= pos + range }
-                    .minByOrNull { it.kmAlong }
+                    .sortedWith(compareBy({ preferer(it) }, { it.kmAlong })).firstOrNull()
                 if (proche != null) {
                     warnings += "Vous entamerez votre réserve avant l'arrêt au km ${proche.kmAlong.toInt()}."
                     stops += PlannedStop(proche, null, range - (proche.kmAlong - pos) - proche.extraKm / 2)
@@ -52,11 +54,12 @@ object Planner {
                     "prévoyez de passer à l'essence sur cette portion."
                 break
             }
-            val good = reachable.filter { it.score >= Reliability.ACCEPTABLE }
-            val pool = good.ifEmpty { reachable }
+            val meilleur = reachable.minOf(preferer)
+            val pool = reachable.filter { preferer(it) == meilleur }
             val chosen = pool.maxBy { it.kmAlong }
-            val backup = pool.filter { it !== chosen }.maxByOrNull { it.kmAlong }
-            if (good.isEmpty()) {
+            val backup = reachable.filter { it !== chosen && it.kmAlong <= chosen.kmAlong }
+                .sortedWith(compareBy({ preferer(it) }, { -it.kmAlong })).firstOrNull()
+            if (chosen.score < Reliability.ACCEPTABLE) {
                 warnings += "Arrêt à ${chosen.kmAlong.toInt()} km du départ : aucune station fiable sur cette portion, appelez-la avant."
             }
             val left = range - (chosen.kmAlong - pos) - chosen.extraKm / 2

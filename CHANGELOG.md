@@ -2,6 +2,19 @@
 
 Les notes de chaque version publiée sur GitHub viennent de ce fichier.
 
+## [0.3] - 2026-12-27
+
+### Ajouté
+- Mode « En route » : l'appli enchaîne les étapes avec Waze, de station en station jusqu'à l'arrivée.
+- Notification du trajet en cours, avec un bouton pour passer à l'étape suivante.
+- Le trajet en cours est enregistré : on le retrouve même si Android ferme l'appli.
+- « Pas de GPL ici » : propose les stations encore à votre portée quand une pompe est en panne.
+- Horaires : toutes les stations, celles ouvertes maintenant, ou celles ouvertes à une heure choisie. L'état à votre heure de passage est indiqué pour chaque station.
+
+### Corrigé
+- Après le dernier plein, on peut maintenant se faire guider jusqu'à l'arrivée.
+- Une station avec automate 24h/24 n'est plus annoncée ouverte jour et nuit : rien ne garantit que l'automate serve du GPL.
+
 ## [0.2.1] - 2026-12-27
 
 ### Corrigé

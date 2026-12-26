@@ -1,6 +1,8 @@
 package fr.gplroute.ui
 
 import android.Manifest
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,6 +51,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import fr.gplroute.R
 import fr.gplroute.data.Suggestion
+import fr.gplroute.domain.Horaires
+import fr.gplroute.model.FiltreHoraire
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private fun String.km(defaut: Int): Int = trim().replace(',', '.').toDoubleOrNull()?.roundToInt() ?: defaut
@@ -67,6 +74,19 @@ fun FormScreen(vm: MainViewModel) {
             Suggestions(vm.arriveeSuggestions) { vm.pickArrivee(it); focus.clearFocus() }
 
             Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                vm.guidage?.let { g ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.jaune)
+                            .clickable(role = Role.Button) { vm.ecran = Ecran.EN_ROUTE }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Trajet en cours", style = Type.nom, color = C.surJaune)
+                            Text("Prochaine étape : ${g.actuelle.lieu}", style = Type.petit, color = C.surJaune)
+                        }
+                        Glyph(R.drawable.ic_open, C.surJaune)
+                    }
+                }
                 ui.error?.let { Avis(it, C.rouge) }
 
                 GplRestant(vm)
@@ -78,6 +98,8 @@ fun FormScreen(vm: MainViewModel) {
                         choisi = f.detour.km(10),
                     ) { vm.updateForm(vm.form.copy(detour = "$it")) }
                 }
+
+                FiltreHoraires(vm)
 
                 Vehicule(vm)
 
@@ -261,6 +283,45 @@ private fun Suggestions(liste: List<Suggestion>, onChoix: (Suggestion) -> Unit) 
                 }
             }
         }
+    }
+}
+
+private val JOUR_HEURE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRANCE)
+
+/** Toutes les stations, celles ouvertes maintenant, ou celles ouvertes à une heure donnée. */
+@Composable
+private fun FiltreHoraires(vm: MainViewModel) {
+    val ctx = LocalContext.current
+    val f = vm.form
+    val heure = f.heure ?: LocalDateTime.now().plusHours(1).withMinute(0).withSecond(0).withNano(0)
+    fun noter(t: LocalDateTime) = vm.updateForm(vm.form.copy(heure = t))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Stations à proposer", style = Type.nom, color = C.encre)
+        Choix(
+            listOf(FiltreHoraire.TOUTES to "Toutes", FiltreHoraire.MAINTENANT to "Ouvertes", FiltreHoraire.HEURE to "À une heure"),
+            choisi = f.filtre,
+        ) {
+            val t = if (heure.isBefore(LocalDateTime.now())) LocalDateTime.now().plusHours(1).withMinute(0).withSecond(0).withNano(0) else heure
+            vm.updateForm(vm.form.copy(filtre = it, heure = t))
+        }
+        if (f.filtre == FiltreHoraire.HEURE) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BoutonSecondaire(heure.format(JOUR_HEURE), Modifier.weight(1f)) {
+                    DatePickerDialog(ctx, { _, a, m, j -> noter(heure.withDayOfMonth(1).withYear(a).withMonth(m + 1).withDayOfMonth(j)) }, heure.year, heure.monthValue - 1, heure.dayOfMonth).show()
+                }
+                BoutonSecondaire(Horaires.heure(heure), Modifier.weight(1f)) {
+                    TimePickerDialog(ctx, { _, h, m -> noter(heure.withHour(h).withMinute(m)) }, heure.hour, heure.minute, true).show()
+                }
+            }
+        }
+        Text(
+            when (f.filtre) {
+                FiltreHoraire.TOUTES -> "Sans tenir compte des horaires. L'état à votre passage est quand même indiqué."
+                FiltreHoraire.MAINTENANT -> "Masque les stations fermées en ce moment, et conseille celles qui seront ouvertes à votre passage."
+                FiltreHoraire.HEURE -> "Masque les stations fermées à cette heure, prise comme heure de départ."
+            },
+            style = Type.petit, color = C.discret,
+        )
     }
 }
 
