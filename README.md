@@ -1,6 +1,6 @@
 # GPL Route
 
-Application Android qui trouve où faire le plein de GPL sur un trajet en France, puis lance Waze vers la station.
+Application Android qui trouve où faire le plein de GPL sur un trajet en France, puis lance votre appli de navigation vers la station.
 
 **Bêta.** Les données peuvent être fausses : appelez la station avant un arrêt indispensable.
 
@@ -23,9 +23,9 @@ Si une mise à jour est refusée, désinstallez l'ancienne version : la v0.1 ét
 - Arrêts conseillés selon l'autonomie et la réserve à garder, avec une station de secours.
 - Détour réel de chaque station, en minutes et en kilomètres.
 - Fiabilité de chaque station, d'après la date du dernier prix déclaré et OpenStreetMap.
-- Guidage étape par étape avec Waze ou Google Maps, jusqu'à l'arrivée, avec une notification et une solution de rechange si une pompe est en panne.
-- Filtre par horaires : stations ouvertes maintenant, ou à une heure choisie. Ce sont les horaires du guichet, hors jours fériés.
-- Trajet complet dans Google Maps (3 arrêts au plus). Mode nuit.
+- Guidage étape par étape avec Waze, Google Maps, [Kite](https://github.com/matteofx1/kite-maps) ou Roole Map (si elle accepte la destination), jusqu'à l'arrivée, avec une notification et une solution de rechange si une pompe est en panne.
+- Filtre par horaires, à l'heure où vous passerez : départ maintenant, ou à une heure choisie. Ce sont les horaires du guichet, hors jours fériés ; les stations aux horaires incertains sont listées à part.
+- Choix de l'arrêt selon le prix, sans ajouter d'arrêt. Mode nuit.
 
 **Jauge GPL :** elle est rarement précise. Elle ne baisse pas régulièrement et peut indiquer vide alors qu'il reste du GPL. Pour un long trajet, préférez le calcul depuis le dernier plein.
 

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,22 +54,26 @@ import androidx.compose.ui.unit.dp
 import fr.gplroute.R
 import fr.gplroute.domain.Etat
 import fr.gplroute.domain.Reliability
+import fr.gplroute.model.FiltreHoraire
+import fr.gplroute.model.Guidage
 import fr.gplroute.model.Params
 import fr.gplroute.model.PlanResult
 import fr.gplroute.model.PlannedStop
 import fr.gplroute.model.RouteStation
 import kotlinx.coroutines.launch
+import java.time.LocalDateTime
 import kotlin.math.roundToInt
 
 private enum class Tri(val texte: String) { TRAJET("Trajet"), PRIX("Prix"), DETOUR("Détour") }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit, onDemarrer: (String?) -> Unit, onBack: () -> Unit) {
+fun ResultScreen(
+    r: PlanResult, p: Params, ui: UiState, enCours: Guidage?, onTrajet: (Int) -> Unit, onDemarrer: (String?) -> Unit,
+    onReprendre: () -> Unit, onAppli: (AppliNav) -> Unit, onBack: () -> Unit,
+) {
     val depart = ui.departLabel
     val arrivee = ui.arriveeLabel
-    val appli = LocalAppliNav.current
-    val ctx = LocalContext.current
     val liste = rememberLazyListState()
     val scope = rememberCoroutineScope()
     var selection by rememberSaveable { mutableStateOf<String?>(null) }
@@ -83,8 +88,12 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
             Tri.DETOUR -> l.sortedBy { it.extraMin }
         }
     }
+    // Avec un filtre d'horaires, les stations dont l'ouverture n'est pas sûre sont listées à part.
+    val (sures, incertaines) = remember(autres) {
+        if (p.filtre == FiltreHoraire.TOUTES) autres to emptyList() else autres.partition { it.auPassage?.etat == Etat.OUVERTE }
+    }
     val moinsChere = remember(r) {
-        r.stations.filter { it.official?.gplPrice != null && it.official.gplRupture.not() }
+        r.stations.filter { Reliability.prixRecent(it.official, LocalDateTime.now()) }
             .minByOrNull { it.official?.gplPrice ?: Double.MAX_VALUE }?.cle
     }
 
@@ -96,8 +105,17 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
     fun montrer(rs: RouteStation) {
         selection = rs.cle
         val i = arrets.indexOf(rs.cle)
-        val cible = if (i >= 0) premierArret + i + (if (etape != null && i >= rangEtape) 1 else 0) else premiereAutre + autres.indexOfFirst { it.cle == rs.cle }
+        val cible = if (i >= 0) premierArret + i + (if (etape != null && i >= rangEtape) 1 else 0) else {
+            val k = (sures + incertaines).indexOfFirst { it.cle == rs.cle }
+            premiereAutre + k + (if (k >= sures.size) 1 else 0)
+        }
         scope.launch { liste.animateScrollToItem(cible.coerceAtLeast(0)) }
+    }
+
+    fun LazyListScope.stations(l: List<RouteStation>) = items(l, key = { it.cle }) { rs ->
+        LigneStation(rs, ouverte = rs.cle == selection, moinsChere = rs.cle == moinsChere, onAller = { onDemarrer(rs.cle) }) {
+            selection = if (selection == rs.cle) null else rs.cle
+        }
     }
 
     Column(Modifier.fillMaxSize().background(C.panneau)) {
@@ -120,7 +138,7 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
                         contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        item { Bilan(r, p, ui, onTrajet) { onDemarrer(null) } }
+                        item { Bilan(r, p, ui, enCours, onTrajet, onReprendre, onAppli) { onDemarrer(null) } }
                         items(r.warnings) { Avis(it, C.orange, Modifier.padding(horizontal = 20.dp, vertical = 5.dp)) }
 
                         item {
@@ -146,10 +164,6 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
                             EtapeRoute(haut = true, bas = false, repere = { Borne() }) {
                                 Text(communeDe(arrivee), style = Type.nom, color = C.encre)
                                 Text("Arrivée à ${r.totalKm.roundToInt()} km", style = Type.petit, color = C.discret)
-                                Spacer(Modifier.height(12.dp))
-                                BoutonSecondaire("Trajet complet dans Google Maps", Modifier.fillMaxWidth(), R.drawable.ic_place) {
-                                    Links.googleMapsTrip(ctx, r)
-                                }
                             }
                         }
 
@@ -169,11 +183,17 @@ fun ResultScreen(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit,
                                 if (autres.size > 1) Choix(Tri.entries.map { it to it.texte }, tri) { tri = it }
                             }
                         }
-                        items(autres, key = { it.cle }) { rs ->
-                            LigneStation(rs, ouverte = rs.cle == selection, moinsChere = rs.cle == moinsChere, onAller = { onDemarrer(rs.cle) }) {
-                                selection = if (selection == rs.cle) null else rs.cle
+                        stations(sures)
+                        if (incertaines.isNotEmpty()) item {
+                            Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 6.dp)) {
+                                Text("Ouverture non garantie", style = Type.nom, color = C.encre)
+                                Text(
+                                    "Guichet fermé avec automate, ou horaires non déclarés : appelez avant d'y aller.",
+                                    style = Type.petit, color = C.discret,
+                                )
                             }
                         }
+                        stations(incertaines)
                         item {
                             Text(
                                 "Prix officiels téléchargés ${ilYa(r.feedDownloadedAt)}. Itinéraire : ${r.route.provider}.",
@@ -234,12 +254,16 @@ private fun LignePanneau(lieu: String, km: Int, repere: (@Composable () -> Unit)
 
 /** La réponse d'abord : combien de pleins, et ce qu'il restera. */
 @Composable
-private fun Bilan(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit, onDemarrer: () -> Unit) {
+private fun Bilan(
+    r: PlanResult, p: Params, ui: UiState, enCours: Guidage?, onTrajet: (Int) -> Unit,
+    onReprendre: () -> Unit, onAppli: (AppliNav) -> Unit, onDemarrer: () -> Unit,
+) {
     val appli = LocalAppliNav.current
     val profil = remember(r, p) { profilAutonomie(r, p) }
     val reste = profil.last().autonomie.roundToInt()
     val panne = profil.firstOrNull { it.autonomie <= 0.0 }
     Column(Modifier.padding(top = 6.dp, bottom = 14.dp)) {
+    enCours?.let { TrajetEnCours(it, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp), onReprendre) }
     if (ui.trajets.size > 1) ChoixTrajet(ui, onTrajet)
     Column(Modifier.padding(horizontal = 20.dp)) {
         ui.avis?.let { Avis(it, C.orange, Modifier.padding(bottom = 12.dp)) }
@@ -254,7 +278,8 @@ private fun Bilan(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            if (panne != null) "${duree(r.route.durationMin)} de route. Passage à l'essence vers le km ${panne.km.roundToInt()}."
+            if (panne != null) "${duree(r.route.durationMin)} de route. Passage à l'essence vers le km ${panne.km.roundToInt()}" +
+                (r.stops.firstOrNull { it.essenceKm > 0 }?.let { ", jusqu'au plein à ${it.station.lieu}." } ?: ".")
             else {
                 val detours = r.stops.sumOf { it.station.extraMin }.roundToInt()
                 duree(r.route.durationMin) + " de route" + (if (detours > 0) ", $detours min de détour" else "") +
@@ -263,12 +288,14 @@ private fun Bilan(r: PlanResult, p: Params, ui: UiState, onTrajet: (Int) -> Unit
             style = Type.corps, color = C.discret,
         )
         Spacer(Modifier.height(14.dp))
+        ChoixAppli(Modifier.padding(bottom = 10.dp), onAppli)
         BoutonPrincipal("Démarrer avec ${appli.nom}", Modifier.fillMaxWidth(), R.drawable.ic_navigate, onDemarrer)
-        Text(
-            (r.stops.firstOrNull()?.let { "D'abord ${it.station.nom}${if (it.station.commune.isNotEmpty()) " à ${it.station.commune}" else ""}, puis la suite après le plein. " } ?: "") +
-                "Vous choisissez votre route dans ${appli.nom} avant de partir.",
-            style = Type.petit, color = C.discret, modifier = Modifier.padding(top = 8.dp),
-        )
+        r.stops.firstOrNull()?.station?.let {
+            Text(
+                "D'abord ${it.nom}${if (it.commune.isNotEmpty()) " à ${it.commune}" else ""}, puis la suite après le plein.",
+                style = Type.petit, color = C.discret, modifier = Modifier.padding(top = 8.dp),
+            )
+        }
         Spacer(Modifier.height(10.dp))
         GrapheAutonomie(r, p)
         if (r.route.sansAutoroute) {
@@ -336,10 +363,11 @@ private fun Arret(s: PlannedStop, moinsChere: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Entete(rs, moinsChere, detaillee = true)
         Text(
-            "Vous arriverez avec environ ${s.rangeLeftOnArrivalKm.roundToInt()}\u00A0km de GPL.",
+            if (s.essenceKm > 0) "Vous roulerez environ ${s.essenceKm.roundToInt()}\u00A0km à l'essence avant d'y arriver."
+            else "Vous arriverez avec environ ${s.rangeLeftOnArrivalKm.roundToInt()}\u00A0km de GPL.",
             style = Type.corps, color = C.encre,
         )
-        s.raison?.let { Text(it, style = Type.petit, color = C.orange) }
+        s.raison?.let { Text(it, style = Type.petit, color = C.discret) }
         Details(rs)
         s.backup?.let {
             Text(
@@ -379,6 +407,9 @@ private fun Entete(rs: RouteStation, moinsChere: Boolean, detaillee: Boolean) {
                 color = if (rupture) C.rouge else if (rs.prix != null) C.encre else C.discret,
             )
             if (moinsChere) Text("le moins cher", style = Type.petit, color = C.vert)
+            else if (rs.prix != null && !rupture && !Reliability.prixRecent(rs.official, LocalDateTime.now())) {
+                Text(rs.official?.gplUpdated?.let { ilYa(it) } ?: "date inconnue", style = Type.petit, color = C.orange)
+            }
         }
     }
 }

@@ -88,6 +88,8 @@ data class PlannedStop(
     val rangeLeftOnArrivalKm: Double,
     /** Pourquoi s'arrêter ici alors qu'il reste beaucoup de GPL */
     val raison: String? = null,
+    /** Km à rouler à l'essence avant d'atteindre la station (0 = atteinte au GPL) */
+    val essenceKm: Double = 0.0,
 )
 
 data class PlanResult(

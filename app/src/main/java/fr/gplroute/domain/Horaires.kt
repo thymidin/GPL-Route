@@ -28,7 +28,8 @@ object Horaires {
     private data class Plage(val debut: LocalDateTime, val fin: LocalDateTime)
 
     fun a(st: Station?, osm: OsmStation?, t: LocalDateTime): Ouverture {
-        if (st == null || st.hours.isEmpty() || st.hours.values.none { it.closed || it.ranges.isNotEmpty() }) {
+        if (st == null || st.hours.isEmpty() || st.hours.values.none { !it.closed && it.ranges.isNotEmpty() }) {
+            // Fermée 7 jours sur 7 dans le fichier officiel veut dire « non renseigné » : la station vend bien du GPL.
             if (osm?.openingHours?.trim() == "24/7") return Ouverture(Etat.OUVERTE, "Ouverte 24h/24")
             if (st?.automate24 == true) return Ouverture(Etat.AUTOMATE, "Automate 24h/24, GPL à vérifier")
             return Ouverture(Etat.INCONNU, "Horaires inconnus")

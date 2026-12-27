@@ -2,6 +2,25 @@
 
 Les notes de chaque version publiée sur GitHub viennent de ce fichier.
 
+## [0.3.2] - 2026-12-27
+
+### Ajouté
+- Choix de l'appli de navigation juste au-dessus de « Démarrer », et pendant le trajet : Waze, Google Maps, Kite et Roole Map. Seules celles qui sont installées et acceptent une destination s'affichent.
+- Le prix compte dans le choix de l'arrêt : une station moins chère un peu plus tôt est préférée si elle n'ajoute pas d'arrêt.
+
+### Corrigé
+- Waze s'ouvre dans l'appli, et non plus sur son site.
+- Quand aucune station n'est à portée, l'appli prévoit de rouler à l'essence jusqu'à la suivante au lieu d'abandonner tous les pleins.
+- « Faire le plein ici plutôt » ne saute plus un plein indispensable situé avant la station choisie.
+- Un trajet en cours n'est plus effacé sans confirmation, et on peut le reprendre depuis les résultats.
+- Le filtre d'horaires regarde l'heure de passage, et non celle du départ. Les stations dont l'ouverture n'est pas sûre sont listées à part.
+- Un prix de plus de 90 jours n'est plus jugé « assez fiable ». Au-delà de 30 jours, son âge est affiché et il ne peut plus être « le moins cher ».
+- « Dernier plein » sans kilométrage saisi n'est plus compté comme un réservoir plein.
+- « Ma position » n'utilise plus une position vieille de plusieurs minutes.
+
+### Retiré
+- Le bouton « Trajet complet dans Google Maps » et le choix de l'appli dans les Réglages.
+
 ## [0.3.1] - 2026-12-27
 
 ### Modifié

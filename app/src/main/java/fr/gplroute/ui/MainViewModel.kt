@@ -86,7 +86,8 @@ data class FormState(
             val plein = autonomiePlein ?: return null
             return when (mode) {
                 ModeGpl.JAUGE -> plein * niveau
-                ModeGpl.DERNIER_PLEIN -> (plein - (kmDepuisPlein.nombre() ?: 0.0)).coerceAtLeast(0.0)
+                // Champ vide : on ne sait pas, et surtout pas « réservoir plein ».
+                ModeGpl.DERNIER_PLEIN -> kmDepuisPlein.nombre()?.let { (plein - it).coerceAtLeast(0.0) }
             }
         }
 }
@@ -94,7 +95,13 @@ data class FormState(
 /** Façon d'estimer le GPL restant. */
 enum class ModeGpl { JAUGE, DERNIER_PLEIN }
 
-enum class AppliNav(val nom: String) { WAZE("Waze"), MAPS("Google Maps") }
+/** Applis de navigation. [court] : libellé du sélecteur. */
+enum class AppliNav(val nom: String, val court: String, val paquet: String) {
+    WAZE("Waze", "Waze", "com.waze"),
+    MAPS("Google Maps", "Maps", "com.google.android.apps.maps"),
+    KITE("Kite", "Kite", "app.kite"),
+    ROOLE("Roole Map", "Roole", "com.roole.roolemap"),
+}
 
 enum class Apparence(val nom: String) { AUTO("Automatique"), JOUR("Jour"), NUIT("Nuit") }
 
@@ -311,6 +318,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val start = f.autonomieRestante
         val margin = f.margin.nombre()
         val detour = f.detour.nombre()
+        if (f.mode == ModeGpl.DERNIER_PLEIN && f.kmDepuisPlein.nombre() == null) {
+            ui = UiState(error = "Indiquez les km roulés au GPL depuis votre dernier plein.")
+            return
+        }
         if (full == null || start == null || margin == null || detour == null || full <= 0 || detour <= 0) {
             ui = UiState(error = "Vérifiez les réglages de la voiture : réservoir, consommation et réserve.")
             return
@@ -436,7 +447,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         horairesAuPassage(rs), rs.auPassage?.etat == Etat.FERMEE,
     )
 
-    /** Démarre par la première étape, ou par la station [cle] choisie dans la liste. */
+    /** Démarre le trajet, en remplaçant l'arrêt conseillé par la station [cle] si elle est choisie dans la liste. */
     fun demarrer(ctx: Context, cle: String?) {
         val r = ui.result ?: return
         val p = ui.params ?: return
@@ -448,20 +459,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // La ville de passage n'est pas une étape : Waze enverrait au centre-ville.
         val etapes = arrets.map { point(it) } +
             PointGuidage(TypeEtape.ARRIVEE, "arrivee", arrivee, arrivee, r.destination.lat, r.destination.lon, r.totalKm)
-        val debut = etapes.indexOfFirst { it.cle == cle }.coerceAtLeast(0)
-        // Partir d'une étape plus lointaine suppose que les pleins précédents sont faits.
-        var g = Guidage(
+        // Toujours depuis la première étape : un plein indispensable avant la station choisie n'est pas sauté.
+        val g = Guidage(
             etapes, 0, r.stations.filter { it.official != null && !it.official.gplRupture }.map { point(it) },
             r.totalKm, p.fullRangeKm, p.startRangeKm, 0.0, System.currentTimeMillis(),
         )
-        repeat(debut) { g = g.avancer() }
         ecran = Ecran.EN_ROUTE
         partir(ctx, g)
     }
 
     private fun partir(ctx: Context, g: Guidage) {
         garder(ctx, g)
-        Links.naviguer(ctx, form.appli, g.actuelle.lat, g.actuelle.lon)
+        Links.naviguer(ctx, Links.effective(form.appli, Links.disponibles(ctx)), g.actuelle.lat, g.actuelle.lon)
     }
 
     /** Étape terminée : enregistre le plein et lance la navigation vers la suivante. */

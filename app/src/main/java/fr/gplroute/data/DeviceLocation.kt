@@ -25,7 +25,7 @@ object DeviceLocation {
         val last = providers
             .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
             .maxByOrNull { it.time }
-        if (last != null && System.currentTimeMillis() - last.time < 10 * 60 * 1000L) {
+        if (last != null && System.currentTimeMillis() - last.time < 2 * 60 * 1000L) {
             return LatLon(last.latitude, last.longitude)
         }
 

@@ -96,6 +96,7 @@ fun EnRouteScreen(vm: MainViewModel, g: Guidage) {
                     } else {
                         BoutonPrincipal("Je suis arrivé", Modifier.fillMaxWidth(), R.drawable.ic_check) { vm.terminer(ctx, arrive = true) }
                     }
+                    ChoixAppli(Modifier.padding(top = 6.dp)) { vm.updateForm(vm.form.copy(appli = it)) }
                     BoutonSecondaire("Relancer ${appli.nom} vers ${a.lieu}", Modifier.fillMaxWidth(), R.drawable.ic_navigate) {
                         Links.naviguer(ctx, appli, a.lat, a.lon)
                     }
@@ -149,10 +150,11 @@ private fun LigneEtape(e: PointGuidage, faite: Boolean, enCours: Boolean) {
 /** Pompe en panne ou station fermée : les stations encore à portée. */
 @Composable
 private fun Secours(g: Guidage, onChoix: (PointGuidage) -> Unit, onIgnorer: () -> Unit, onAnnuler: () -> Unit) {
-    val choix = g.secours()
+    val portee = g.secours()
+    val choix = portee.ifEmpty { g.secoursEssence() }
     val a = g.actuelle
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(if (choix.isEmpty()) "Aucune autre station à votre portée" else "Où aller à la place ?", style = Type.titre, color = C.encre)
+        Text(if (choix.isEmpty()) "Plus de station GPL ensuite" else if (portee.isEmpty()) "Prochaines stations, en roulant à l'essence" else "Où aller à la place ?", style = Type.titre, color = C.encre)
         if (choix.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.surface)) {
                 choix.forEachIndexed { i, p ->
@@ -171,7 +173,7 @@ private fun Secours(g: Guidage, onChoix: (PointGuidage) -> Unit, onIgnorer: () -
                 }
             }
         } else {
-            Text("Passez à l'essence et continuez : votre autonomie GPL ne suffit pas pour la station suivante.", style = Type.corps, color = C.discret)
+            Text("Continuez à l'essence jusqu'à l'arrivée.", style = Type.corps, color = C.discret)
         }
         g.suivante?.let { BoutonSecondaire("Continuer sans plein vers ${it.lieu}", Modifier.fillMaxWidth(), R.drawable.ic_navigate, onIgnorer) }
         BoutonSecondaire("Annuler", Modifier.fillMaxWidth(), onClick = onAnnuler)

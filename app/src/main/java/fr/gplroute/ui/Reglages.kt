@@ -82,11 +82,10 @@ fun ReglagesScreen(vm: MainViewModel) {
                     "Conso : litres remis à la pompe, divisés par les km roulés, fois 100."
             )
         }
-        Groupe("Navigation") {
-            Choix(AppliNav.entries.map { it to it.nom }, f.appli) { vm.updateForm(vm.form.copy(appli = it)) }
+        Groupe("Trajet") {
             Interrupteur(
                 "Éviter les autoroutes",
-                "Affiche d'abord le trajet sans autoroute. Réglez aussi cette option dans ${f.appli.nom}.",
+                "Affiche d'abord le trajet sans autoroute. Réglez aussi cette option dans votre appli de navigation.",
                 f.eviterAutoroutes,
             ) { vm.updateForm(vm.form.copy(eviterAutoroutes = it)) }
         }

@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import fr.gplroute.R
+import fr.gplroute.model.Guidage
 import kotlin.math.roundToInt
 
 @Composable
@@ -201,4 +202,30 @@ fun Pastille(numero: Int, taille: Dp = 26.dp) {
     Box(Modifier.size(taille).clip(CircleShape).background(C.jaune), contentAlignment = Alignment.Center) {
         Text("$numero", style = Type.panneau.copy(fontSize = Type.corps.fontSize, lineHeight = Type.corps.fontSize), color = C.surJaune)
     }
+}
+
+/** Rappel du trajet commencé, à toucher pour y revenir. */
+@Composable
+fun TrajetEnCours(g: Guidage, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.jaune)
+            .clickable(role = Role.Button, onClick = onClick).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Trajet en cours", style = Type.nom, color = C.surJaune)
+            Text("Prochaine étape : ${g.actuelle.lieu}", style = Type.petit, color = C.surJaune)
+        }
+        Glyph(R.drawable.ic_open, C.surJaune)
+    }
+}
+
+/** Choix de l'appli de navigation, parmi celles qui sont installées. */
+@Composable
+fun ChoixAppli(modifier: Modifier = Modifier, onChoix: (AppliNav) -> Unit) {
+    val applis = LocalApplis.current
+    if (applis.size > 1) Choix(applis.map { it to it.court }, LocalAppliNav.current, modifier, onChoix)
+    else if (applis.isEmpty()) Text(
+        "Installez Waze, Google Maps ou Kite pour être guidé.", style = Type.petit, color = C.rouge, modifier = modifier,
+    )
 }

@@ -32,6 +32,7 @@ fun profilAutonomie(r: PlanResult, p: Params): List<PointAutonomie> {
     var a = p.startRangeKm
     pts += PointAutonomie(0.0, a)
     for (s in r.stops) {
+        if (s.essenceKm > 0) pts += PointAutonomie((km + a).coerceAtMost(s.station.kmAlong), 0.0)
         pts += PointAutonomie(s.station.kmAlong, s.rangeLeftOnArrivalKm.coerceAtLeast(0.0))
         km = s.station.kmAlong
         a = p.fullRangeKm - s.station.extraKm / 2

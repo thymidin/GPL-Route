@@ -74,19 +74,7 @@ fun FormScreen(vm: MainViewModel) {
             Suggestions(vm.arriveeSuggestions) { vm.pickArrivee(it); focus.clearFocus() }
 
             Column(Modifier.padding(horizontal = 20.dp, vertical = 24.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
-                vm.guidage?.let { g ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.jaune)
-                            .clickable(role = Role.Button) { vm.ecran = Ecran.EN_ROUTE }.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Trajet en cours", style = Type.nom, color = C.surJaune)
-                            Text("Prochaine étape : ${g.actuelle.lieu}", style = Type.petit, color = C.surJaune)
-                        }
-                        Glyph(R.drawable.ic_open, C.surJaune)
-                    }
-                }
+                vm.guidage?.let { g -> TrajetEnCours(g) { vm.ecran = Ecran.EN_ROUTE } }
                 ui.error?.let { Avis(it, C.rouge) }
 
                 GplRestant(vm)
@@ -317,8 +305,8 @@ private fun FiltreHoraires(vm: MainViewModel) {
         Text(
             when (f.filtre) {
                 FiltreHoraire.TOUTES -> "Sans tenir compte des horaires. L'état à votre passage est quand même indiqué."
-                FiltreHoraire.MAINTENANT -> "Masque les stations fermées en ce moment, et conseille celles qui seront ouvertes à votre passage."
-                FiltreHoraire.HEURE -> "Masque les stations fermées à cette heure, prise comme heure de départ."
+                FiltreHoraire.MAINTENANT -> "Pour un départ maintenant : masque les stations fermées à votre passage. Les horaires incertains sont listés à part."
+                FiltreHoraire.HEURE -> "Pour un départ à cette heure : masque les stations fermées à votre passage. Les horaires incertains sont listés à part."
             },
             style = Type.petit, color = C.discret,
         )

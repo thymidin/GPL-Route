@@ -71,6 +71,10 @@ data class Guidage(
             .sortedWith(compareBy({ it.fermee }, { it.km })).take(4)
     }
 
+    /** Stations suivantes, hors de portée au GPL : on les atteint à l'essence. */
+    fun secoursEssence(): List<PointGuidage> =
+        stations.filter { it.cle != actuelle.cle && it.km >= actuelle.km - 0.5 }.sortedBy { it.km }.take(3)
+
     /** Remplace l'arrêt en cours par [p] ; les arrêts prévus avant [p] deviennent inutiles. */
     fun remplacer(p: PointGuidage): Guidage {
         val suite = etapes.drop(index + 1).filter { it.type != TypeEtape.STATION || (it.km > p.km + 1 && it.cle != p.cle) }

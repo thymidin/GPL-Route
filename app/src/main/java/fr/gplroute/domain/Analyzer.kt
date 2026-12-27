@@ -108,17 +108,18 @@ object Analyzer {
                 extraKm = c.crow * 2 * 1.4
                 extraMin = extraKm / 40.0 * 60.0 + 1.0
             }
-            // « Ouvertes maintenant » ou « à une heure » : on retire celles qui sont fermées à ce moment.
-            val masquee = p.filtre != FiltreHoraire.TOUTES && Horaires.a(c.st, c.o, p.depart).etat == Etat.FERMEE
-            if (masquee) fermees++
             if (extraMin <= p.maxDetourMin) {
                 val minutes = if (proj.totalKm > 0) route.durationMin * c.along / proj.totalKm else 0.0
                 val passage = p.depart.plusMinutes(minutes.toLong())
+                val ouverture = Horaires.a(c.st, c.o, passage)
+                // On retire les stations fermées quand on y passera, pas celles fermées au moment du départ.
+                val masquee = p.filtre != FiltreHoraire.TOUTES && ouverture.etat == Etat.FERMEE
+                if (masquee) fermees++
                 (if (masquee) masquees else list).add(
                     RouteStation(
                         c.lat, c.lon, c.st, c.o, c.along, c.crow, extraKm, extraMin, ex == null,
                         Reliability.score(c.st, c.o, now),
-                        passage, Horaires.a(c.st, c.o, passage), masquee,
+                        passage, ouverture, masquee,
                     )
                 )
             }
@@ -138,7 +139,7 @@ object Analyzer {
             (osmError?.let { "\nDétail : $it" } ?: "")
         if (estimatedCount > 0) warnings += "Le détour de $estimatedCount station(s) n'a pas pu être calculé : le service d'itinéraire n'a pas répondu."
         if (list.none { it.official != null }) {
-            warnings += if (fermees > 0) "Toutes les stations GPL du trajet sont fermées à l'heure choisie. Affichez « Toutes » pour les voir."
+            warnings += if (fermees > 0) "Toutes les stations GPL du trajet seront fermées à votre passage. Affichez « Toutes » pour les voir."
             else "Aucune station GPL à moins de ${p.maxDetourMin.toInt()} min de détour. Augmentez le détour max. accepté."
         }
         warnings += planWarnings

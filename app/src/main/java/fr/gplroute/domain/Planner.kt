@@ -3,13 +3,25 @@ package fr.gplroute.domain
 import fr.gplroute.model.Params
 import fr.gplroute.model.PlannedStop
 import fr.gplroute.model.RouteStation
+import java.time.LocalDateTime
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
- * Planification gloutonne : à chaque étape, on va le plus loin possible
- * en gardant la marge de sécurité, en préférant les stations jugées fiables.
+ * Planification : à chaque étape, on va le plus loin possible en gardant la réserve, parmi les stations
+ * les plus sûres, sauf si une station un peu plus tôt est moins chère sans ajouter d'arrêt.
+ * S'il n'y a pas de station à portée, on roule à l'essence jusqu'à la suivante.
  * Le détour (aller-retour) est déduit de l'autonomie.
  */
 object Planner {
+    /** On ne s'arrête pas plus de 120 km plus tôt pour un meilleur prix. */
+    private const val ECART_PRIX_KM = 120.0
+    /** Un arrêt avancé de 100 km doit faire gagner 5 centimes par litre. */
+    private const val COUT_KM = 0.0005
+    /** Une minute de détour doit faire gagner 0,4 centime par litre. */
+    private const val COUT_MIN = 0.004
+    /** Inutile de faire le plein juste avant l'arrivée quand on roule déjà à l'essence. */
+    private const val FIN_KM = 30.0
 
     fun plan(
         stations: List<RouteStation>,
@@ -26,9 +38,43 @@ object Planner {
             warnings += "L'autonomie réservoir plein doit être supérieure à la réserve à garder."
             return stops to warnings
         }
+        val now = LocalDateTime.now()
         val usable = stations
             .filter { it.official != null && !it.official.gplRupture && it.official.gplPrice != null }
             .sortedBy { it.kmAlong }
+
+        /** Pleins encore nécessaires après [s], en allant chaque fois le plus loin possible. */
+        fun pleinsApres(s: RouteStation): Int {
+            var pos = s.kmAlong
+            var range = fullRangeKm - s.extraKm / 2
+            var n = 0
+            while (totalKm - pos > range - marginKm && n < 30) {
+                val c = usable.lastOrNull { it.kmAlong > pos + 1 && it.kmAlong + it.extraKm / 2 <= pos + range - marginKm } ?: return n + 100
+                n++
+                pos = c.kmAlong
+                range = fullRangeKm - c.extraKm / 2
+            }
+            return n
+        }
+
+        /** La station la plus lointaine, ou une plus avantageuse un peu avant. Avec l'explication s'il y a lieu. */
+        fun choisir(pool: List<RouteStation>): Pair<RouteStation, String?> {
+            val loin = pool.maxBy { it.kmAlong }
+            val n = pleinsApres(loin)
+            val proches = pool.filter { it === loin || (loin.kmAlong - it.kmAlong <= ECART_PRIX_KM && pleinsApres(it) <= n) }
+            val plafond = proches.filter { Reliability.prixRecent(it.official, now) }.maxOfOrNull { it.official?.gplPrice ?: 0.0 } ?: 0.0
+            // Un vieux prix ne prouve rien : il ne peut pas faire gagner une station.
+            fun prix(s: RouteStation): Double {
+                val p = s.official?.gplPrice ?: 0.0
+                return if (Reliability.prixRecent(s.official, now)) p else maxOf(p, plafond)
+            }
+            val c = proches.minBy { prix(it) + (loin.kmAlong - it.kmAlong) * COUT_KM + it.extraMin * COUT_MIN }
+            if (c === loin) return c to null
+            val raison = if (prix(c) < prix(loin) && Reliability.prixRecent(loin.official, now)) {
+                String.format(Locale.FRANCE, "Choisie pour son prix : %.3f € le litre, contre %.3f € au km %d.", prix(c), prix(loin), loin.kmAlong.toInt())
+            } else "Choisie parce qu'elle rallonge moins le trajet que les suivantes."
+            return c to raison
+        }
 
         var pos = 0.0
         var range = startRangeKm
@@ -37,12 +83,11 @@ object Planner {
             val limit = pos + range - marginKm
             // Au départ, une station toute proche compte aussi.
             val apres = if (stops.isEmpty()) -1.0 else pos + 1.0
-            val reachable = usable.filter {
-                it.kmAlong > apres && it.kmAlong + it.extraKm / 2 <= limit
-            }
+            val devant = usable.filter { it.kmAlong > apres }
+            val reachable = devant.filter { it.kmAlong + it.extraKm / 2 <= limit }
             if (reachable.isEmpty()) {
                 // Rien avant la réserve : on prend la première station joignable en l'entamant.
-                val proche = usable.filter { it.kmAlong > apres && it.kmAlong + it.extraKm / 2 <= pos + range }
+                val proche = devant.filter { it.kmAlong + it.extraKm / 2 <= pos + range }
                     .sortedWith(compareBy({ preferer(it) }, { it.kmAlong })).firstOrNull()
                 if (proche != null) {
                     warnings += "Vous entamerez votre réserve avant l'arrêt au km ${proche.kmAlong.toInt()}."
@@ -51,20 +96,35 @@ object Planner {
                     range = fullRangeKm - proche.extraKm / 2
                     continue
                 }
-                warnings += "Aucune station GPL atteignable après le km ${pos.toInt()} : " +
-                    "prévoyez de passer à l'essence sur cette portion."
-                break
+                val panne = pos + range
+                if (panne >= totalKm) {
+                    warnings += "Vous entamerez votre réserve avant l'arrivée."
+                    break
+                }
+                // Aucune station à portée : on continue à l'essence jusqu'à la prochaine.
+                val premiere = devant.firstOrNull { totalKm - it.kmAlong >= FIN_KM }
+                if (premiere == null) {
+                    warnings += "Pas de station GPL utile après le km ${pos.toInt()} : les ${(totalKm - panne).toInt()} derniers km se feront à l'essence."
+                    break
+                }
+                val suivante = devant.filter { it.kmAlong <= premiere.kmAlong + 40 && totalKm - it.kmAlong >= FIN_KM }
+                    .sortedWith(compareBy({ preferer(it) }, { it.kmAlong })).first()
+                val essence = (suivante.kmAlong + suivante.extraKm / 2 - panne).coerceAtLeast(1.0)
+                warnings += "Pas de station GPL à votre portée avant le km ${suivante.kmAlong.toInt()} : comptez environ ${essence.roundToInt()} km à l'essence."
+                stops += PlannedStop(suivante, null, 0.0, essenceKm = essence)
+                pos = suivante.kmAlong
+                range = fullRangeKm - suivante.extraKm / 2
+                continue
             }
             val meilleur = reachable.minOf(preferer)
-            val pool = reachable.filter { preferer(it) == meilleur }
-            val chosen = pool.maxBy { it.kmAlong }
+            val (chosen, raison) = choisir(reachable.filter { preferer(it) == meilleur })
             val backup = reachable.filter { it !== chosen && it.kmAlong <= chosen.kmAlong }
                 .sortedWith(compareBy({ preferer(it) }, { -it.kmAlong })).firstOrNull()
             if (chosen.score < Reliability.ACCEPTABLE) {
                 warnings += "Arrêt à ${chosen.kmAlong.toInt()} km du départ : aucune station fiable sur cette portion, appelez-la avant."
             }
             val left = range - (chosen.kmAlong - pos) - chosen.extraKm / 2
-            stops += PlannedStop(chosen, backup, left)
+            stops += PlannedStop(chosen, backup, left, raison)
             pos = chosen.kmAlong
             range = fullRangeKm - chosen.extraKm / 2
         }
@@ -76,6 +136,7 @@ object Planner {
      * [toutes] comprend celles que le filtre d'horaires a masquées.
      */
     fun raison(stop: PlannedStop, toutes: List<RouteStation>, marginKm: Double): String? {
+        if (stop.raison != null) return stop.raison
         val marge = stop.rangeLeftOnArrivalKm - marginKm
         if (marge < 40) return null
         val km = stop.station.kmAlong
